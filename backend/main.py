@@ -47,6 +47,8 @@ FILE_SERVER_PATH = os.getenv("FILE_SERVER_PATH", r"\\10.84.194.51\CJWMSDashboard
 FILE_SERVER_SYNC_SECONDS = max(60, int(os.getenv("FILE_SERVER_SYNC_SECONDS", "1800")))
 FILE_SERVER_MAX_FILE_BYTES = int(os.getenv("FILE_SERVER_MAX_FILE_MB", "25")) * 1024 * 1024
 APP_TIMEZONE = os.getenv("APP_TIMEZONE", "Asia/Bangkok")
+# Hour (0-23) when the next day's sheet takes over; 0 = at midnight. The operation day starts with the 21:00 night shift.
+SHEET_DAY_START_HOUR = min(23, max(0, int(os.getenv("SHEET_DAY_START_HOUR", "0") or 0)))
 EDIT_MODE_PIN = os.getenv("EDIT_MODE_PIN", "4444")
 EDIT_TOKEN_TTL_SECONDS = max(300, int(os.getenv("EDIT_TOKEN_TTL_SECONDS", str(8 * 60 * 60))))
 PIN_MAX_FAILURES = 5
@@ -653,11 +655,31 @@ def parse_dated_sheet_name(sheet_name: str) -> date | None:
     return None
 
 
-def current_app_date() -> date:
+def app_now() -> datetime:
     try:
-        return datetime.now(ZoneInfo(APP_TIMEZONE)).date()
+        return datetime.now(ZoneInfo(APP_TIMEZONE))
     except Exception:
-        return datetime.now(timezone(timedelta(hours=7))).date()
+        return datetime.now(timezone(timedelta(hours=7)))
+
+
+def current_app_date(now: datetime | None = None) -> date:
+    """The operation day whose sheet should be shown.
+
+    A day's sheet starts with the night shift of the evening before (e.g. "11 Dec" starts at 21:00 on 10 Dec),
+    so from SHEET_DAY_START_HOUR onwards the next day's sheet is used.
+    """
+    now = now or app_now()
+    if SHEET_DAY_START_HOUR and now.hour >= SHEET_DAY_START_HOUR:
+        return (now + timedelta(days=1)).date()
+    return now.date()
+
+
+def seconds_until_next_sheet_day(now: datetime | None = None) -> float:
+    now = now or app_now()
+    switch = now.replace(hour=SHEET_DAY_START_HOUR, minute=0, second=0, microsecond=0)
+    if switch <= now:
+        switch += timedelta(days=1)
+    return (switch - now).total_seconds()
 
 
 def select_default_workbook_sheet(file_data: bytes, target_date: date | None = None) -> str:
@@ -934,7 +956,8 @@ async def file_server_sync_loop() -> None:
     while True:
         try:
             await run_file_server_sync()
-            delay = FILE_SERVER_SYNC_SECONDS
+            # Wake up right after the day switch too, so the new day's sheet appears on time.
+            delay = min(FILE_SERVER_SYNC_SECONDS, seconds_until_next_sheet_day() + 5)
         except Exception:
             delay = min(FILE_SERVER_SYNC_SECONDS, 60)
         await asyncio.sleep(delay)

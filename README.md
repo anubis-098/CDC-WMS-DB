@@ -13,6 +13,7 @@
 | `frontend/` | React + Vite + Tailwind + ApexCharts, ให้บริการด้วย nginx (`frontend/nginx/`) |
 | `backend/` | FastAPI + SQLAlchemy อ่าน Excel ด้วย openpyxl/pandas |
 | `database/init.sql` | ตารางของ MySQL 8.4 (`app_settings` เก็บ layout, `excel_uploads` เก็บไฟล์) |
+| `layouts/` | Layout ของ Dashboard ที่นำเข้าได้ (ดู [`layouts/README.md`](layouts/README.md)) |
 | `client-agent/` | โปรแกรมลูกข่ายส่ง Excel อัตโนมัติ (C#, build ด้วย compiler ที่มากับ Windows) |
 | `certs/` | ใบรับรอง HTTPS ของ nginx (ไม่ถูก commit) |
 | `IMPORTAN_DO_NOT_DELETE/CJWMSDashboard` | โฟลเดอร์กลางของ Excel (ตั้งด้วย `FILE_SERVER_HOST_PATH`) |
@@ -23,6 +24,11 @@ copy .env.example .env      # แก้ค่าใน .env
 docker compose up -d --build
 ```
 เปิด `http(s)://<server-ip>:<FRONTEND_PORT>` จากเครื่องอื่น ส่วน backend (8000) และ MySQL (3306) เปิดให้เฉพาะเครื่อง Server เองเท่านั้น
+
+## เลือก Sheet ตามวันที่
+ระบบเลือก sheet ที่ชื่อตรงกับวันที่ปัจจุบันเอง (เช่น `11 Dec 2026` ไม่สนช่องว่างท้ายชื่อหรือตัวพิมพ์เล็ก/ใหญ่) ถ้าไม่มี sheet ของวันนี้จะใช้ sheet ล่าสุดที่ผ่านมาแล้ว
+
+วันทำงานในไฟล์เริ่มที่กะดึก 21:00 ของคืนก่อน จึงตั้ง `SHEET_DAY_START_HOUR=21` ไว้ หลัง 21:00 Dashboard จะเปลี่ยนไปใช้ sheet ของวันถัดไปทันที ถ้าต้องการเปลี่ยนตอนเที่ยงคืนให้ตั้งเป็น `0`
 
 ## HTTPS
 nginx เปิด HTTPS เองเมื่อเจอไฟล์ใบรับรองใน `certs/` ถ้าไม่มีจะทำงานเป็น HTTP ตามเดิม ใช้ port เดียวกัน (`FRONTEND_PORT`) และถ้าพิมพ์ `http://` จะถูกส่งต่อไป `https://` ให้เอง
@@ -48,6 +54,6 @@ nginx เปิด HTTPS เองเมื่อเจอไฟล์ใบร�
 
 ## ทดสอบ
 ```powershell
-cd backend; python -m unittest test_central_folder_upload test_file_server_force_sync
+cd backend; python -m unittest test_central_folder_upload test_file_server_force_sync test_sheet_day
 cd ..\frontend; npx tsc --noEmit
 ```

@@ -60,3 +60,9 @@ example/frontend/
 Thumbs.db
 .vscode/
 .idea/
+
+# Local test data (database dumps, exported layouts)
+test_do-not-upload/
+
+# Layout backups made by layouts/import-layout.ps1
+layouts/backup-*.json

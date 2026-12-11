@@ -485,3 +485,39 @@ select {
   color: #e7eef6 !important;
 }
 
+/* Widget previews in the Edit tray are pictures of light-theme widgets; keep them light in dark mode too. */
+.widget-preview-canvas,
+.theme-dark .widget-preview-canvas,
+.theme-dark .widget-preview-canvas .bg-white {
+  background-color: #ffffff !important;
+  color: #122033;
+}
+
+.theme-dark .widget-preview-canvas .bg-slate-50 {
+  background-color: #f8fafc !important;
+}
+
+.theme-dark .widget-preview-canvas .text-cj-navy {
+  color: #122033 !important;
+}
+
+.theme-dark .widget-preview-canvas .text-slate-400 {
+  color: #94a3b8 !important;
+}
+
+.theme-dark .widget-preview-canvas .border-slate-200 {
+  border-color: #e2e8f0 !important;
+}
+
+/* Widget icon chips: soft tinted squares in dark mode instead of near-white ones. */
+.theme-dark .widget-icon-chip.bg-blue-50 {
+  background-color: rgba(0, 128, 198, 0.2) !important;
+}
+
+.theme-dark .widget-icon-chip.bg-orange-50 {
+  background-color: rgba(236, 137, 34, 0.2) !important;
+}
+
+.theme-dark .widget-icon-chip.bg-emerald-50 {
+  background-color: rgba(16, 185, 129, 0.2) !important;
+}

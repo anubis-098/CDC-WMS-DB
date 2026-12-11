@@ -17,20 +17,29 @@ import {
 import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS as DndCSS } from "@dnd-kit/utilities";
 import {
+  AlarmClock,
+  AlertTriangle,
   AlignCenter,
   AlignLeft,
   AlignRight,
-  ArrowDownToLine,
   ArrowDown,
+  ArrowDownToLine,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
   ArrowUpToLine,
-  AlertTriangle,
-  AlarmClock,
-  BarChart3,
+  Blend,
   Box,
   CalendarDays,
+  ChartBar,
+  ChartBarBig,
+  ChartBarStacked,
+  ChartColumn,
+  ChartColumnIncreasing,
+  ChartColumnStacked,
+  ChartLine,
+  ChartPie,
+  ChartSpline,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -40,29 +49,32 @@ import {
   CloudSun,
   Copy,
   Database,
+  Disc,
   FileSpreadsheet,
   GripVertical,
-  Heading,
+  Heading1,
   Italic,
+  Link,
   Lock,
   LockOpen,
-  Link,
   MapPin,
   Menu,
   Moon,
-  Plus,
   Package,
-  Palette,
   Pencil,
+  Plus,
+  Radar,
   RefreshCw,
   Save,
+  Shapes,
+  Sun,
   Sunrise,
   Sunset,
-  Sun,
-  Table2,
-  Triangle,
+  TableProperties,
+  TextCursorInput,
   Timer,
   Trash2,
+  Triangle,
   Truck,
   Type,
   Users,
@@ -77,6 +89,7 @@ import type { ApexOptions } from "apexcharts";
 
 import { fetchExcelCells, fetchExcelRange, fetchExcelSheets, fetchExcelUploads, fetchWorkspaceLayout, saveWorkspaceLayout } from "../../services/api";
 import type { ExcelUploadRecord } from "../../services/api";
+import { WidgetPreviewArt, widgetDescriptions } from "./WidgetPreview";
 import type { WorkspaceBox, WorkspaceLayout, WorkspacePage, WorkspaceWidget } from "../../types/dashboard";
 
 const ApexBarChart = lazy(() => import("./ApexBarChart"));
@@ -97,7 +110,9 @@ type BoxTemplate = {
 type WidgetTemplate = {
   type: WidgetType;
   label: string;
-  icon: ReactNode;
+  group: "content" | "chart" | "data";
+  icon: LucideIcon;
+  badge?: string;
 };
 
 type DragData =
@@ -411,9 +426,15 @@ function formatExcelDateValue(value: unknown, numberFormat: string | undefined) 
 
 function formatTextQueryValue(value: unknown, numberFormat?: string) {
   if (typeof value === "number" && Number.isFinite(value)) {
-    const integer = Math.trunc(value);
-    const formatted = Math.abs(integer).toLocaleString("en-US");
-    return integer < 0 ? `(${formatted})` : formatted;
+    // Follow the cell's Excel format for percentages and decimals (e.g. 0.0% -> "92.0%"); otherwise whole numbers.
+    const section = (numberFormat ?? "").split(";")[0].replace(/"[^"]*"|\\.|_.|\*./g, "");
+    const decimals = Math.min(2, section.match(/\.([0#]+)/)?.[1].length ?? 0);
+    if (section.includes("%")) {
+      return `${(value * 100).toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}%`;
+    }
+    const rounded = decimals > 0 ? value : Math.trunc(value);
+    const formatted = Math.abs(rounded).toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+    return rounded < 0 ? `(${formatted})` : formatted;
   }
   const excelDate = formatExcelDateValue(value, numberFormat);
   if (excelDate !== null) return excelDate;
@@ -440,6 +461,12 @@ function formatExcelTableValue(value: unknown, numberFormat?: string) {
   if (value >= 0) return formatted;
   const usesParentheses = numericFormat.replace(/\\([()])/g, "$1").includes("(") && numericFormat.replace(/\\([()])/g, "$1").includes(")");
   return usesParentheses ? `(${formatted})` : `-${formatted}`;
+}
+
+// Round axis labels to thousands only for large scales, so small counts (e.g. trailers per hour) stay readable.
+function formatStackAxisValue(value: number, maximum: number) {
+  const step = maximum >= 10000 ? 1000 : maximum >= 1000 ? 100 : 1;
+  return (Math.round(value / step) * step).toLocaleString("en-US");
 }
 
 function formatChartTooltipValue(value: number) {
@@ -778,29 +805,36 @@ const boxTemplates: BoxTemplate[] = [
   { size: "1x1", label: "Box 1x1", columns: 1, rows: 1 },
 ];
 
+// group decides the tray column and the icon colour; badge marks variants that share an icon.
 const widgetTemplates: WidgetTemplate[] = [
-  { type: "title", label: "Title", icon: <Heading className="h-4 w-4" /> },
-  { type: "clock", label: "Clock", icon: <Clock3 className="h-4 w-4" /> },
-  { type: "date", label: "Date", icon: <CalendarDays className="h-4 w-4" /> },
-  { type: "chart", label: "Chart", icon: <BarChart3 className="h-4 w-4" /> },
-  { type: "bar", label: "Bar", icon: <GripVertical className="h-4 w-4 rotate-90" /> },
-  { type: "bar-markers", label: "Bar with Markers", icon: <BarChart3 className="h-4 w-4" /> },
-  { type: "stack-bar", label: "Stack Bar", icon: <BarChart3 className="h-4 w-4" /> },
-  { type: "stack-column", label: "Stack Column", icon: <BarChart3 className="h-4 w-4 rotate-90" /> },
-  { type: "stack-100-bar", label: "Stack 100% Bar", icon: <BarChart3 className="h-4 w-4" /> },
-  { type: "stack-100-column", label: "Stacked Column 100%", icon: <BarChart3 className="h-4 w-4 rotate-90" /> },
-  { type: "column-rotated-labels", label: "Column with Rotated Labels", icon: <BarChart3 className="h-4 w-4" /> },
-  { type: "basic-line", label: "Basic Line Chart", icon: <BarChart3 className="h-4 w-4" /> },
-  { type: "line-annotations", label: "Line with Annotations", icon: <BarChart3 className="h-4 w-4" /> },
-  { type: "radar-polygon", label: "Radar with Polygon Fill", icon: <Triangle className="h-4 w-4" /> },
-  { type: "simple-pie", label: "Simple Pie", icon: <BarChart3 className="h-4 w-4" /> },
-  { type: "simple-donut", label: "Simple Donut", icon: <BarChart3 className="h-4 w-4" /> },
-  { type: "icon", label: "Icon", icon: <Package className="h-4 w-4" /> },
-  { type: "gradient-color", label: "Gradient Color", icon: <Palette className="h-4 w-4" /> },
-  { type: "text", label: "Text", icon: <Type className="h-4 w-4" /> },
-  { type: "text-query", label: "Text Query", icon: <FileSpreadsheet className="h-4 w-4" /> },
-  { type: "excel-table", label: "Excel Query", icon: <Table2 className="h-4 w-4" /> },
+  { type: "title", label: "Title", group: "content", icon: Heading1 },
+  { type: "clock", label: "Clock", group: "content", icon: Clock3 },
+  { type: "date", label: "Date", group: "content", icon: CalendarDays },
+  { type: "text", label: "Text", group: "content", icon: Type },
+  { type: "text-query", label: "Text Query", group: "content", icon: TextCursorInput },
+  { type: "icon", label: "Icon", group: "content", icon: Shapes },
+  { type: "gradient-color", label: "Gradient Color", group: "content", icon: Blend },
+  { type: "chart", label: "Chart", group: "chart", icon: ChartColumn },
+  { type: "bar", label: "Bar", group: "chart", icon: ChartBar },
+  { type: "bar-markers", label: "Bar with Markers", group: "chart", icon: ChartBarBig },
+  { type: "stack-bar", label: "Stack Bar", group: "chart", icon: ChartBarStacked },
+  { type: "stack-column", label: "Stack Column", group: "chart", icon: ChartColumnStacked },
+  { type: "stack-100-bar", label: "Stack 100% Bar", group: "chart", icon: ChartBarStacked, badge: "%" },
+  { type: "stack-100-column", label: "Stacked Column 100%", group: "chart", icon: ChartColumnStacked, badge: "%" },
+  { type: "column-rotated-labels", label: "Column with Rotated Labels", group: "chart", icon: ChartColumnIncreasing },
+  { type: "basic-line", label: "Basic Line Chart", group: "chart", icon: ChartLine },
+  { type: "line-annotations", label: "Line with Annotations", group: "chart", icon: ChartSpline },
+  { type: "radar-polygon", label: "Radar with Polygon Fill", group: "chart", icon: Radar },
+  { type: "simple-pie", label: "Simple Pie", group: "chart", icon: ChartPie },
+  { type: "simple-donut", label: "Simple Donut", group: "chart", icon: Disc },
+  { type: "excel-table", label: "Excel Query", group: "data", icon: TableProperties },
 ];
+
+const widgetGroupStyles: Record<WidgetTemplate["group"], string> = {
+  content: "bg-blue-50 text-cj-blue",
+  chart: "bg-orange-50 text-cj-yellow",
+  data: "bg-emerald-50 text-emerald-600",
+};
 
 const initialBoxes: WorkspaceBox[] = [
   {
@@ -1115,23 +1149,95 @@ function DraggableBoxTemplate({ template }: { template: BoxTemplate }) {
   );
 }
 
+function WidgetTemplateIcon({ template, size = "sm" }: { template: WidgetTemplate; size?: "sm" | "lg" }) {
+  const Icon = template.icon;
+  return (
+    <span className={`widget-icon-chip relative grid shrink-0 place-items-center rounded-md ${widgetGroupStyles[template.group]} ${size === "lg" ? "h-9 w-9" : "h-7 w-7"}`}>
+      <Icon className={size === "lg" ? "h-5 w-5" : "h-4 w-4"} />
+      {template.badge ? <span className="absolute -right-1 -top-1 rounded bg-cj-blue px-0.5 text-[8px] font-black leading-3 text-white">{template.badge}</span> : null}
+    </span>
+  );
+}
+
+const PREVIEW_DELAY_MS = 250;
+
 function DraggableWidgetTemplate({ template }: { template: WidgetTemplate }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `widget-template:${template.type}`,
     data: { kind: "widget-template", template },
   });
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const timerRef = useRef<number>();
+  const [anchor, setAnchor] = useState<DOMRect | null>(null);
+
+  function showPreview() {
+    window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => {
+      if (buttonRef.current) setAnchor(buttonRef.current.getBoundingClientRect());
+    }, PREVIEW_DELAY_MS);
+  }
+
+  function hidePreview() {
+    window.clearTimeout(timerRef.current);
+    setAnchor(null);
+  }
+
+  useEffect(() => () => window.clearTimeout(timerRef.current), []);
+  useEffect(() => {
+    if (isDragging) hidePreview();
+  }, [isDragging]);
+
+  // The tray sits at the bottom and scrolls, so the card is drawn in a portal above the hovered item.
+  const cardWidth = 232;
+  const preview = anchor && !isDragging ? createPortal(
+    <div
+      className="widget-preview-card pointer-events-none fixed z-[200] overflow-hidden rounded-lg border border-slate-200 bg-white shadow-panel"
+      role="tooltip"
+      style={{
+        left: Math.min(window.innerWidth - cardWidth - 8, Math.max(8, anchor.left + anchor.width / 2 - cardWidth / 2)),
+        bottom: window.innerHeight - anchor.top + 8,
+        width: cardWidth,
+      }}
+    >
+      <div className="h-[120px] border-b border-slate-100 bg-slate-50 p-2">
+        <div className="widget-preview-canvas h-full w-full rounded-md border border-slate-200 bg-white p-1.5">
+          <WidgetPreviewArt type={template.type} />
+        </div>
+      </div>
+      <div className="flex items-start gap-2 px-3 py-2">
+        <WidgetTemplateIcon template={template} />
+        <span className="min-w-0">
+          <strong className="block text-xs font-black text-cj-navy">{template.label}</strong>
+          <small className="block text-[10px] font-bold leading-snug text-slate-500">{widgetDescriptions[template.type]}</small>
+        </span>
+      </div>
+    </div>,
+    document.querySelector(".tv-dashboard") ?? document.body,
+  ) : null;
 
   return (
-    <button
-      ref={setNodeRef}
-      className={`flex min-w-0 items-center gap-2 rounded-md border border-slate-200 bg-white px-2 py-1.5 text-left shadow-sm transition hover:border-cj-blue ${isDragging ? "opacity-40" : ""}`}
-      type="button"
-      {...attributes}
-      {...listeners}
-    >
-      <span className="grid h-6 w-6 shrink-0 place-items-center rounded bg-slate-100 text-slate-600">{template.icon}</span>
-      <strong className="min-w-0 truncate text-xs font-black text-cj-navy" title={template.label}>{template.label}</strong>
-    </button>
+    <>
+      <button
+        ref={(node) => {
+          setNodeRef(node);
+          buttonRef.current = node;
+        }}
+        aria-label={`${template.label}: ${widgetDescriptions[template.type] ?? ""}`}
+        className={`group flex min-w-0 items-center gap-2 rounded-md border border-slate-200 bg-white px-1.5 py-1 text-left shadow-sm transition hover:-translate-y-px hover:border-cj-blue hover:shadow-md ${isDragging ? "opacity-40" : ""}`}
+        type="button"
+        onBlur={hidePreview}
+        onFocus={showPreview}
+        onMouseEnter={showPreview}
+        onMouseLeave={hidePreview}
+        onPointerDown={hidePreview}
+        {...attributes}
+        {...listeners}
+      >
+        <WidgetTemplateIcon template={template} />
+        <strong className="min-w-0 truncate text-xs font-black text-cj-navy group-hover:text-cj-blue">{template.label}</strong>
+      </button>
+      {preview}
+    </>
   );
 }
 
@@ -1422,8 +1528,8 @@ function WidgetSlot({
           labels: {
             show: widget?.type === "simple-donut",
             name: { show: true },
-            total: { show: true, label: "Total", formatter: (chart) => chart.globals.seriesTotals.reduce((sum: number, value: number) => sum + value, 0).toLocaleString() },
-            value: { show: true, formatter: (value) => Number(value).toLocaleString() },
+            total: { show: true, label: "Total", formatter: (chart) => Math.round(chart.globals.seriesTotals.reduce((sum: number, value: number) => sum + value, 0)).toLocaleString("en-US") },
+            value: { show: true, formatter: (value) => Math.round(Number(value)).toLocaleString("en-US") },
           },
         },
       },
@@ -1458,10 +1564,12 @@ function WidgetSlot({
     },
     colors: chartColors,
     dataLabels: {
-      enabled: true,
+      enabled: widget?.columnShowDataLabels ?? true,
       background: { enabled: false },
       ...(isStackColumn || isStackColumnPercentage ? {
         formatter: (value: number, options) => {
+          // In a 100% stack ApexCharts already hands over each segment's share in percent.
+          if (isStackColumnPercentage) return `${Number(value).toFixed(1)}%`;
           const categoryIndex = options?.dataPointIndex ?? 0;
           const total = currentStackSeries.reduce((sum, _, seriesIndex) => sum + Number(stackValues[seriesIndex]?.[categoryIndex] ?? 0), 0);
           const percentage = total > 0 ? (Number(value) / total) * 100 : 0;
@@ -1512,7 +1620,7 @@ function WidgetSlot({
     yaxis: isStackColumnPercentage
       ? { max: 100, min: 0, labels: { formatter: (value) => isStackColumn100 ? `${Math.round(Number(value))}%` : `${Math.round(Number(value))}`, style: { fontSize: `${chartFontSize}px`, fontWeight: 700 } } }
       : isStackColumn
-        ? { max: effectiveBarMax, min: 0, labels: { formatter: (value) => Math.round(Number(value) / 1000) * 1000 === 0 ? "0" : (Math.round(Number(value) / 1000) * 1000).toLocaleString(), style: { fontSize: `${chartFontSize}px`, fontWeight: 700 } } }
+        ? { max: effectiveBarMax, min: 0, labels: { formatter: (value) => formatStackAxisValue(Number(value), effectiveBarMax), style: { fontSize: `${chartFontSize}px`, fontWeight: 700 } } }
         : { labels: { maxWidth: 90, style: { fontSize: `${chartFontSize}px`, fontWeight: 700 } } },
   };
   const lineChartOptions: ApexOptions = {
@@ -2824,7 +2932,7 @@ function WidgetSlot({
                 <table
                   className="h-full w-full table-fixed border-collapse leading-tight text-slate-700"
                   style={{
-                    fontFamily: widget.tableFontFamily ?? "Inter",
+                    fontFamily: `"${widget.tableFontFamily ?? "Sarabun"}", Sarabun, Tahoma, sans-serif`,
                     fontSize: `calc(${widget.tableFontSize ?? excelTableFontSize}px * var(--wms-display-scale, 1))`,
                     height: `${tableHeightUnits}%`,
                     width: `${tableWidthUnits}%`,
@@ -3341,7 +3449,7 @@ function WidgetSlot({
                     <select
                       aria-label="Table font family"
                       className="mt-1 h-9 w-full rounded border border-slate-200 bg-white px-2 text-xs font-bold normal-case text-cj-navy outline-none focus:border-cj-blue"
-                      value={widget.tableFontFamily ?? "Inter"}
+                      value={widget.tableFontFamily ?? "Sarabun"}
                       onChange={(event) => onUpdateWidget(boxId, widget.id, { tableFontFamily: event.target.value })}
                     >
                       {fontFamilyOptions.map((font) => <option key={font} value={font}>{font}</option>)}
@@ -5571,19 +5679,19 @@ export function BoxWorkspaceEditor({
             <div>
               <h2 className="text-sm font-black text-cj-navy">Widget</h2>
             </div>
-            <div className="mt-2 grid grid-cols-3 items-start gap-3">
+            <div className="mt-2 grid grid-cols-[2fr_3fr_1fr] items-start gap-3">
               <div className="min-w-0">
                 <h3 className="text-[10px] font-black uppercase text-slate-400">Content</h3>
-                <div className="mt-1 grid gap-1.5">
-                  {widgetTemplates.filter((template) => template.type === "title" || template.type === "clock" || template.type === "date" || template.type === "text" || template.type === "text-query" || template.type === "icon" || template.type === "gradient-color").map((template) => (
+                <div className="mt-1 grid grid-cols-2 gap-1.5">
+                  {widgetTemplates.filter((template) => template.group === "content").map((template) => (
                     <DraggableWidgetTemplate key={template.type} template={template} />
                   ))}
                 </div>
               </div>
               <div className="min-w-0 border-l border-slate-200 pl-3">
                 <h3 className="text-[10px] font-black uppercase text-slate-400">Visualization</h3>
-                <div className="mt-1 grid grid-cols-2 gap-1.5">
-                  {widgetTemplates.filter((template) => template.type === "chart" || template.type === "bar" || template.type === "bar-markers" || template.type === "stack-bar" || template.type === "stack-column" || template.type === "stack-100-bar" || template.type === "stack-100-column" || template.type === "column-rotated-labels" || template.type === "basic-line" || template.type === "line-annotations" || template.type === "radar-polygon" || template.type === "simple-pie" || template.type === "simple-donut").map((template) => (
+                <div className="mt-1 grid grid-cols-3 gap-1.5">
+                  {widgetTemplates.filter((template) => template.group === "chart").map((template) => (
                     <DraggableWidgetTemplate key={template.type} template={template} />
                   ))}
                 </div>
@@ -5591,7 +5699,7 @@ export function BoxWorkspaceEditor({
               <div className="min-w-0 border-l border-slate-200 pl-3">
                 <h3 className="text-[10px] font-black uppercase text-slate-400">Data</h3>
                 <div className="mt-1 grid gap-1.5">
-                  {widgetTemplates.filter((template) => template.type === "excel-table").map((template) => (
+                  {widgetTemplates.filter((template) => template.group === "data").map((template) => (
                     <DraggableWidgetTemplate key={template.type} template={template} />
                   ))}
                 </div>
@@ -5672,7 +5780,7 @@ export function BoxWorkspaceEditor({
       <DragOverlay>
         {activeDrag?.kind === "box-template" ? <BoxSkeletonPreview columns={activeDrag.template.columns} rows={activeDrag.template.rows} label={activeDrag.template.label} /> : null}
         {activeDrag?.kind === "box" ? <BoxSkeletonPreview columns={activeDrag.box.columns} rows={activeDrag.box.rows} label={activeDrag.box.title} /> : null}
-        {activeDrag?.kind === "widget-template" ? <WidgetCursorPreview /> : null}
+        {activeDrag?.kind === "widget-template" ? <div className="rounded-md border-2 border-cj-blue bg-white p-1 shadow-panel"><WidgetTemplateIcon template={activeDrag.template} size="lg" /></div> : null}
         {activeDrag?.kind === "widget" ? <WidgetCursorPreview /> : null}
         {activeDrag?.kind === "widget-copy" ? <WidgetCursorPreview copy /> : null}
       </DragOverlay>
