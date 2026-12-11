@@ -43,13 +43,8 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1     # ได้ไฟล์
 ```
 
 ## ตั้งค่าฝั่ง Server
-ใน `.env` ข้าง `docker-compose.yml` แล้วสั่ง `docker compose up -d`:
-```env
-FRONTEND_PORT=8085                   # port ที่ผู้ใช้เปิด เช่น 8085 ที่ HDC
-FILE_SERVER_SYNC_ENABLED=true
-AGENT_API_KEY=<สร้างด้วย: python -c "import secrets; print(secrets.token_urlsafe(32))">
-AGENT_ALLOWED_IPS=<IP เครื่อง Client>
-```
+ใส่ `FRONTEND_PORT`, `FILE_SERVER_SYNC_ENABLED=true`, `AGENT_API_KEY` และ `AGENT_ALLOWED_IPS` ใน `.env` ข้าง `docker-compose.yml` (ตัวอย่างและวิธีสร้าง key อยู่ใน `.env.example`) แล้วสั่ง `docker compose up -d`
+ถ้าจะใช้ `https://` ให้ตั้ง HTTPS ตามหัวข้อ HTTPS ใน README หลักก่อน
 
 ## ติดตั้งที่เครื่อง Client
 0. **ให้ Windows เชื่อถือ HTTPS ของ server:** โปรแกรมตรวจใบรับรองตามมาตรฐาน Windows อย่างเดียว ไม่มีการข้ามหรือ pin เอง

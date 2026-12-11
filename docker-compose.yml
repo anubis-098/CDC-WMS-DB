@@ -8,7 +8,8 @@ services:
       MYSQL_PASSWORD: change_me
       MYSQL_ROOT_PASSWORD: change_me_root
     ports:
-      - "3306:3306"
+      # Only this host can reach MySQL (e.g. for backups); other PCs cannot.
+      - "127.0.0.1:3306:3306"
     volumes:
       - mysql_data:/var/lib/mysql
       - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
@@ -35,15 +36,14 @@ services:
       FILE_SERVER_SYNC_SECONDS: ${FILE_SERVER_SYNC_SECONDS:-1800}
       APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Bangkok}
       FILE_SERVER_MAX_FILE_MB: ${FILE_SERVER_MAX_FILE_MB:-25}
-      FILE_SERVER_MIRROR_URL: ${FILE_SERVER_MIRROR_URL:-}
-      FILE_SERVER_MIRROR_TOKEN: ${FILE_SERVER_MIRROR_TOKEN:-}
       FILE_SERVER_HISTORY_KEEP: ${FILE_SERVER_HISTORY_KEEP:-30}
       EDIT_MODE_PIN: ${EDIT_MODE_PIN:-4444}
       EDIT_TOKEN_TTL_SECONDS: ${EDIT_TOKEN_TTL_SECONDS:-28800}
       AGENT_API_KEY: ${AGENT_API_KEY:-}
       AGENT_ALLOWED_IPS: ${AGENT_ALLOWED_IPS:-}
     ports:
-      - "8000:8000"
+      # Other PCs must go through nginx (HTTPS, real client IP for the PIN lock and AGENT_ALLOWED_IPS).
+      - "127.0.0.1:8000:8000"
     volumes:
       - ./uploads:/uploads
       # The central Excel folder on this host. Writable so users can upload into it from the web page.
@@ -59,6 +59,12 @@ services:
     ports:
       # Web port users open, e.g. FRONTEND_PORT=8085 on the HDC Docker host.
       - "${FRONTEND_PORT:-3000}:80"
+    environment:
+      # true = refuse to start without a certificate instead of falling back to plain HTTP.
+      HTTPS_REQUIRED: ${HTTPS_REQUIRED:-false}
+    volumes:
+      # Put server.crt (with any intermediate certificates) and server.key here to turn on HTTPS.
+      - ${HTTPS_CERT_DIR:-./certs}:/etc/nginx/certs:ro
     depends_on:
       - backend
 

@@ -330,7 +330,10 @@ export function TvDashboardPage() {
   return (
     <main className={`tv-dashboard h-screen bg-screen-bg ${isEditMode ? "overflow-y-auto" : "overflow-hidden"} ${theme === "dark" ? "theme-dark" : "theme-light"}`} aria-label="Workspace">
       <header className="cj-brand-header sticky top-0 z-50 flex h-20 shrink-0 items-center border-b border-slate-200 bg-white px-8 shadow-sm">
-        <div className="text-lg font-black tracking-wide text-cj-navy">CJ Logistics Dashboard</div>
+        <div className="flex items-center gap-2.5 text-lg font-black tracking-wide text-cj-navy">
+          <img className="h-8 w-8 shrink-0 object-contain" src="/cj-mark.png" alt="" aria-hidden="true" />
+          CJ Logistics Dashboard
+        </div>
         <div className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-4">
           <div
             className="flex h-14 items-center font-black tabular-nums leading-none text-cj-navy"
@@ -382,13 +385,12 @@ export function TvDashboardPage() {
                   )) : (
                     <button
                       aria-label="Unlock file management with PIN"
-                      className="inline-flex h-8 items-center gap-1.5 rounded-md border border-cj-blue px-2 text-[10px] font-black text-cj-blue transition hover:bg-blue-50"
-                      title="Enter the PIN to upload, replace, delete or sync files"
+                      className="grid h-8 w-8 place-items-center rounded-md border border-cj-blue text-cj-blue transition hover:bg-blue-50"
+                      title="Unlock with PIN"
                       type="button"
                       onClick={() => openPinPrompt("files")}
                     >
                       <Lock className="h-4 w-4" />
-                      Unlock
                     </button>
                   )}
                   <button
@@ -435,7 +437,7 @@ export function TvDashboardPage() {
                                   value={activeUploadSheets[upload.id] ?? ""}
                                   onChange={(event) => handleSwitchUploadSheet(upload.id, event.target.value)}
                                 >
-                                  <option value="">Select Sheet for all widgets</option>
+                                  <option value="">Sheet</option>
                                   {(uploadSheets[upload.id] ?? []).map((sheet) => <option key={sheet} value={sheet}>{sheet}</option>)}
                                 </select>
                               </div>
@@ -469,19 +471,17 @@ export function TvDashboardPage() {
                 <section className="border-t border-slate-100 px-4 py-3">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <h2 className="text-sm font-black text-cj-navy">Central Excel folder</h2>
-                      <p className="mt-0.5 text-[10px] font-bold text-slate-400">The newest file here drives the dashboard.</p>
+                      <h2 className="text-sm font-black text-cj-navy">Central folder</h2>
                     </div>
                     <button
                       aria-label="Reload latest Excel from the central folder"
-                      className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-cj-blue px-2 text-[10px] font-black text-cj-blue transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="grid h-8 w-8 shrink-0 place-items-center rounded-md border border-cj-blue text-cj-blue transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-40"
                       disabled={!fileServerStatus?.enabled || isSyncingFileServer || !hasEditAccess}
-                      title="Reload latest Excel now"
+                      title="Reload latest Excel"
                       type="button"
                       onClick={handleFileServerSync}
                     >
                       <RefreshCw className={`h-4 w-4 ${isSyncingFileServer ? "animate-spin" : ""}`} />
-                      Reload
                     </button>
                   </div>
                   <div
@@ -496,7 +496,7 @@ export function TvDashboardPage() {
                     aria-label="Upload a new Excel file to the central folder"
                     className={`mt-2 flex w-full flex-col items-center justify-center gap-1 rounded-md border-2 border-dashed px-3 py-4 text-center transition disabled:cursor-not-allowed disabled:opacity-50 ${isDraggingCentralFile ? "border-cj-blue bg-blue-50" : "border-slate-300 bg-white hover:border-cj-blue hover:bg-blue-50/50"}`}
                     disabled={!hasEditAccess || !fileServerStatus?.enabled || centralUploadProgress !== null}
-                    title={hasEditAccess ? "Choose or drop an .xlsx file" : "Unlock with the PIN first"}
+                    title={hasEditAccess ? "Replaces the dashboard data now. A file with the same name is backed up first." : "Unlock with PIN first"}
                     type="button"
                     onClick={() => centralFileInputRef.current?.click()}
                   >
@@ -504,9 +504,8 @@ export function TvDashboardPage() {
                     <span className="text-[11px] font-black text-cj-navy">
                       {centralUploadProgress !== null
                         ? centralUploadProgress < 100 ? `Uploading ${centralUploadProgress}%` : "Loading into dashboard..."
-                        : hasEditAccess ? "Drop .xlsx here or click to choose" : "Unlock with the PIN to upload"}
+                        : hasEditAccess ? "Drop or choose .xlsx" : "Locked"}
                     </span>
-                    <span className="text-[9px] font-bold text-slate-400">Replaces the dashboard data right away. A file with the same name is backed up first.</span>
                   </button>
                   </div>
                   <input
@@ -552,29 +551,28 @@ export function TvDashboardPage() {
                   })() : null}
                 </section>
 
-                <section className="border-t border-slate-100 px-4 py-3">
-                  <div className="mb-2">
-                    <h2 className="text-sm font-black text-cj-navy">Theme</h2>
-                    <p className="text-[10px] font-bold text-slate-400">Choose the dashboard appearance for this display.</p>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
+                <section className="flex items-center justify-between gap-3 border-t border-slate-100 px-4 py-3">
+                  <h2 className="text-sm font-black text-cj-navy">Theme</h2>
+                  <div className="flex rounded-md border border-slate-200 p-0.5" role="group" aria-label="Theme">
                     <button
+                      aria-label="Light theme"
                       aria-pressed={theme === "light"}
-                      className={`flex h-12 items-center gap-3 rounded-md border px-3 text-left transition ${theme === "light" ? "border-cj-blue bg-blue-50 text-cj-blue" : "border-slate-200 bg-white text-slate-500 hover:border-slate-400"}`}
+                      className={`grid h-8 w-8 place-items-center rounded transition ${theme === "light" ? "bg-cj-blue text-white" : "text-slate-500 hover:text-cj-blue"}`}
+                      title="Light"
                       type="button"
                       onClick={() => setTheme("light")}
                     >
-                      <Sun className="h-5 w-5 shrink-0" />
-                      <span><strong className="block text-xs font-black">Light</strong><small className="block text-[9px] font-bold opacity-70">Bright workspace</small></span>
+                      <Sun className="h-4 w-4" />
                     </button>
                     <button
+                      aria-label="Dark theme"
                       aria-pressed={theme === "dark"}
-                      className={`flex h-12 items-center gap-3 rounded-md border px-3 text-left transition ${theme === "dark" ? "border-cj-blue bg-slate-800 text-white" : "border-slate-200 bg-white text-slate-500 hover:border-slate-400"}`}
+                      className={`grid h-8 w-8 place-items-center rounded transition ${theme === "dark" ? "bg-cj-blue text-white" : "text-slate-500 hover:text-cj-blue"}`}
+                      title="Dark"
                       type="button"
                       onClick={() => setTheme("dark")}
                     >
-                      <Moon className="h-5 w-5 shrink-0" />
-                      <span><strong className="block text-xs font-black">Dark</strong><small className="block text-[9px] font-bold opacity-70">Low-light display</small></span>
+                      <Moon className="h-4 w-4" />
                     </button>
                   </div>
                 </section>

@@ -1,6 +1,4 @@
 import asyncio
-import importlib.util
-import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, main
@@ -10,26 +8,6 @@ import main as backend
 
 
 class ForcedSyncTests(TestCase):
-    def test_mirror_force_reloads_even_when_size_and_timestamp_match(self):
-        spec = importlib.util.spec_from_file_location(
-            "smd_mirror", Path(__file__).resolve().parents[1] / "scripts/smd-mirror-service.py"
-        )
-        mirror = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mirror)
-        with TemporaryDirectory() as folder:
-            source, destination = Path(folder) / "source", Path(folder) / "mirror"
-            source.mkdir()
-            workbook = source / "latest.xlsx"
-            workbook.write_bytes(b"old")
-            mirror.mirror_latest(source, destination)
-            original = workbook.stat()
-            workbook.write_bytes(b"new")
-            os.utime(workbook, ns=(original.st_atime_ns, original.st_mtime_ns))
-            self.assertFalse(mirror.mirror_latest(source, destination)["changed"])
-            self.assertEqual((destination / workbook.name).read_bytes(), b"old")
-            self.assertTrue(mirror.mirror_latest(source, destination, force=True)["changed"])
-            self.assertEqual((destination / workbook.name).read_bytes(), b"new")
-
     def test_manual_endpoint_forces_sync(self):
         with patch.object(backend, "run_file_server_sync", new_callable=AsyncMock) as sync:
             sync.return_value = {"changed": True}
@@ -68,15 +46,11 @@ class ForcedSyncTests(TestCase):
                 self.assertEqual(upload.file_data, b"workbook")
                 self.assertIsNotNone(backend.file_server_sync_status["last_synced_at"])
 
-    def test_force_reaches_mirror_and_broadcasts_refresh(self):
-        with patch.object(backend, "FILE_SERVER_MIRROR_URL", "http://mirror/sync"), \
-             patch.object(backend, "urlopen") as request, \
-             patch.object(backend, "sync_latest_file_server_excel", return_value={
+    def test_forced_sync_broadcasts_refresh(self):
+        with patch.object(backend, "sync_latest_file_server_excel", return_value={
                  "changed": True, "upload_id": "existing-id", "updated_widgets": 1
              }) as sync, patch.object(backend, "broadcast_workspace_event") as broadcast:
-            request.return_value.__enter__.return_value.status = 200
             asyncio.run(backend.run_file_server_sync(force=True))
-            self.assertEqual(request.call_args.args[0].get_header("X-sync-force"), "true")
             sync.assert_called_once_with(force=True)
             broadcast.assert_any_call("excel-upload-replaced", "existing-id")
 

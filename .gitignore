@@ -39,6 +39,10 @@ smd-cache/*
 !smd-cache/.gitkeep
 *_backup.sql
 
+# HTTPS certificate and private key for nginx
+certs/*
+!certs/README.md
+
 # Client agent build output and signing certificate
 client-agent/dist/
 client-agent/*.cer

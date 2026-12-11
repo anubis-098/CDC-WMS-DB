@@ -330,7 +330,7 @@ const iconOptions: Array<{ name: string; label: string; icon: LucideIcon }> = [
   { name: "refresh", label: "Refresh", icon: RefreshCw },
   { name: "location", label: "Location", icon: MapPin },
 ];
-const fontFamilyOptions = ["Inter", "Arial", "Tahoma", "Verdana", "Georgia", "Times New Roman"];
+const fontFamilyOptions = ["Sarabun", "Inter", "Arial", "Tahoma", "Verdana", "Georgia", "Times New Roman"];
 const fontWeightOptions = [
   { label: "Thin", value: 300 },
   { label: "Normal", value: 400 },
@@ -819,7 +819,7 @@ const initialBoxes: WorkspaceBox[] = [
       height: 1,
       content: "Title",
       fontSize: 20,
-      fontFamily: "Inter",
+      fontFamily: "Sarabun",
       fontWeight: 700,
       fontStyle: "normal",
       textColor: "#122033",
@@ -975,7 +975,8 @@ function getWidgetTextStyle(widget: WorkspaceWidget): CSSProperties {
 
   return {
     alignSelf: verticalPosition,
-    fontFamily: widget.fontFamily ?? "Inter",
+    // Fallback to the page font when the chosen font is not on the display (Inter is not bundled).
+    fontFamily: `"${widget.fontFamily ?? "Sarabun"}", Sarabun, Tahoma, sans-serif`,
     fontSize: `calc(${widget.fontSize ?? 16}px * var(--wms-display-scale, 1))`,
     fontStyle: widget.fontStyle ?? "normal",
     fontWeight: widget.fontWeight ?? 700,
@@ -1602,7 +1603,7 @@ function WidgetSlot({
     },
   };
   const radarChartOptions: ApexOptions = {
-    chart: { animations: chartAnimations, background: "transparent", fontFamily: "Arial, sans-serif", offsetY: 2, parentHeightOffset: 0, toolbar: { show: false } },
+    chart: { animations: chartAnimations, background: "transparent", fontFamily: "Sarabun, Tahoma, sans-serif", offsetY: 2, parentHeightOffset: 0, toolbar: { show: false } },
     colors: chartColors,
     dataLabels: { enabled: false },
     fill: { opacity: widget?.radarFillOpacity ?? 0.2 },
@@ -1626,7 +1627,7 @@ function WidgetSlot({
     tooltip: { intersect: false, shared: false, y: { formatter: formatChartTooltipValue } },
     xaxis: {
       categories: currentStackCategories.map((category) => category.label),
-      labels: { style: { fontFamily: "Arial, sans-serif", fontSize: `${chartFontSize}px`, fontWeight: 800 } },
+      labels: { style: { fontFamily: "Sarabun, Tahoma, sans-serif", fontSize: `${chartFontSize}px`, fontWeight: 800 } },
     },
     yaxis: { max: effectiveBarMax, min: 0, show: false, tickAmount: 5 },
   };
@@ -3153,7 +3154,7 @@ function WidgetSlot({
                     <select
                       aria-label="Font family"
                       className="mt-1 h-8 w-full rounded border border-slate-200 bg-white px-2 text-xs font-bold normal-case text-cj-navy outline-none focus:border-cj-blue"
-                      value={widget.fontFamily ?? "Inter"}
+                      value={widget.fontFamily ?? "Sarabun"}
                       onChange={(event) => onUpdateWidget(boxId, widget.id, { fontFamily: event.target.value })}
                     >
                       {fontFamilyOptions.map((font) => <option key={font} value={font}>{font}</option>)}
@@ -5125,7 +5126,7 @@ export function BoxWorkspaceEditor({
           height: isLargeDataWidget(dragData.template.type) ? 4 : dragData.template.type === "gradient-color" ? 2 : 1,
           content: dragData.template.label,
           fontSize: dragData.template.type === "title" ? 20 : 16,
-          fontFamily: "Inter",
+          fontFamily: "Sarabun",
           fontWeight: 700,
           fontStyle: "normal",
           textColor: "#122033",
@@ -5315,9 +5316,6 @@ export function BoxWorkspaceEditor({
       ) : null}
 
       <div ref={pageMenuRef} className="fixed right-[7.5rem] top-[1.375rem] z-[70]">
-        <div className="cj-logo-plate absolute right-12 top-0 hidden h-9 w-[132px] items-center justify-center rounded-md border border-slate-200 bg-white px-2 shadow-sm lg:flex" aria-label="CJ Logistics">
-          <img className="block h-auto max-h-7 w-auto max-w-full object-contain" src="/cj-logistics-logo.png" alt="CJ Logistics" />
-        </div>
         <button
           aria-label="Pages"
           className={`grid h-9 w-9 place-items-center rounded-md border bg-white transition ${isPageMenuOpen ? "border-cj-blue text-cj-blue" : "border-slate-200 text-slate-600 hover:border-cj-blue hover:text-cj-blue"}`}
@@ -5333,7 +5331,6 @@ export function BoxWorkspaceEditor({
             <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
               <div>
                 <h2 className="text-sm font-black text-cj-navy">Pages</h2>
-                <p className="text-[10px] font-bold text-slate-400">Choose or create a dashboard page.</p>
               </div>
               <button
                 aria-label="Create page"

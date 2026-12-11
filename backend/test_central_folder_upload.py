@@ -74,7 +74,7 @@ class EditAccessTests(TestCase):
     def test_upload_writes_into_central_folder_keeps_history_and_imports(self):
         headers = self.unlock()
         with TemporaryDirectory() as folder, \
-                patch.multiple(backend, FILE_SERVER_SYNC_ENABLED=True, FILE_SERVER_PATH=folder, FILE_SERVER_MIRROR_URL=""), \
+                patch.multiple(backend, FILE_SERVER_SYNC_ENABLED=True, FILE_SERVER_PATH=folder), \
                 patch.object(backend, "run_file_server_sync", new_callable=AsyncMock) as sync:
             sync.return_value = {"changed": True, "upload_id": "managed", "filename": "Daily.xlsx"}
             first = make_workbook("first")
@@ -95,7 +95,7 @@ class EditAccessTests(TestCase):
     def test_upload_rejects_files_that_are_not_workbooks(self):
         headers = self.unlock()
         with TemporaryDirectory() as folder, \
-                patch.multiple(backend, FILE_SERVER_SYNC_ENABLED=True, FILE_SERVER_PATH=folder, FILE_SERVER_MIRROR_URL=""), \
+                patch.multiple(backend, FILE_SERVER_SYNC_ENABLED=True, FILE_SERVER_PATH=folder), \
                 patch.object(backend, "run_file_server_sync", new_callable=AsyncMock) as sync:
             for name, data in [("fake.xlsx", b"not a zip"), ("notes.txt", make_workbook()), ("~$lock.xlsx", make_workbook())]:
                 response = self.client.post("/file-server/upload", headers=headers, files={"file": (name, data, XLSX)})
@@ -106,7 +106,7 @@ class EditAccessTests(TestCase):
     def test_upload_waits_for_a_running_scheduled_sync(self):
         headers = self.unlock()
         with TemporaryDirectory() as folder, \
-                patch.multiple(backend, FILE_SERVER_SYNC_ENABLED=True, FILE_SERVER_PATH=folder, FILE_SERVER_MIRROR_URL=""), \
+                patch.multiple(backend, FILE_SERVER_SYNC_ENABLED=True, FILE_SERVER_PATH=folder), \
                 patch.object(backend, "run_file_server_sync", new_callable=AsyncMock) as sync, \
                 patch.object(backend.asyncio, "sleep", new_callable=AsyncMock):
             sync.side_effect = [backend.SyncBusyError("busy"), {"changed": True, "upload_id": "managed", "filename": "a.xlsx"}]
@@ -117,7 +117,7 @@ class EditAccessTests(TestCase):
     def test_agent_key_uploads_but_cannot_change_layout(self):
         key = "k" * 40
         with TemporaryDirectory() as folder, \
-                patch.multiple(backend, FILE_SERVER_SYNC_ENABLED=True, FILE_SERVER_PATH=folder, FILE_SERVER_MIRROR_URL="",
+                patch.multiple(backend, FILE_SERVER_SYNC_ENABLED=True, FILE_SERVER_PATH=folder,
                                AGENT_API_KEY=key, AGENT_ALLOWED_IPS={"10.1.1.5"}), \
                 patch.object(backend, "run_file_server_sync", new_callable=AsyncMock) as sync:
             sync.return_value = {"changed": True, "upload_id": "managed", "filename": "a.xlsx"}

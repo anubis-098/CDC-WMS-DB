@@ -19,7 +19,6 @@ from threading import Lock
 from time import monotonic
 from typing import Any
 from urllib.parse import quote_plus
-from urllib.request import Request as UrlRequest, urlopen
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
@@ -47,8 +46,6 @@ FILE_SERVER_SYNC_ENABLED = os.getenv("FILE_SERVER_SYNC_ENABLED", "false").lower(
 FILE_SERVER_PATH = os.getenv("FILE_SERVER_PATH", r"\\10.84.194.51\CJWMSDashboard")
 FILE_SERVER_SYNC_SECONDS = max(60, int(os.getenv("FILE_SERVER_SYNC_SECONDS", "1800")))
 FILE_SERVER_MAX_FILE_BYTES = int(os.getenv("FILE_SERVER_MAX_FILE_MB", "25")) * 1024 * 1024
-FILE_SERVER_MIRROR_URL = os.getenv("FILE_SERVER_MIRROR_URL", "").strip()
-FILE_SERVER_MIRROR_TOKEN = os.getenv("FILE_SERVER_MIRROR_TOKEN", "")
 APP_TIMEZONE = os.getenv("APP_TIMEZONE", "Asia/Bangkok")
 EDIT_MODE_PIN = os.getenv("EDIT_MODE_PIN", "4444")
 EDIT_TOKEN_TTL_SECONDS = max(300, int(os.getenv("EDIT_TOKEN_TTL_SECONDS", str(8 * 60 * 60))))
@@ -925,19 +922,6 @@ def sync_latest_file_server_excel(force: bool = False) -> dict[str, Any]:
 
 
 async def run_file_server_sync(force: bool = False) -> dict[str, Any]:
-    if FILE_SERVER_MIRROR_URL:
-        def request_mirror() -> None:
-            request = UrlRequest(
-                FILE_SERVER_MIRROR_URL,
-                data=b"",
-                headers={"X-Sync-Token": FILE_SERVER_MIRROR_TOKEN, "X-Sync-Force": "true" if force else "false"},
-                method="POST",
-            )
-            with urlopen(request, timeout=300) as response:
-                if response.status >= 400:
-                    raise RuntimeError(f"File Server mirror returned HTTP {response.status}")
-
-        await asyncio.to_thread(request_mirror)
     result = await asyncio.to_thread(sync_latest_file_server_excel, force=force)
     if result.get("updated_widgets"):
         broadcast_workspace_event("workspace-layout-saved", datetime.now().isoformat())
@@ -1091,11 +1075,6 @@ async def upload_to_central_folder(
 ) -> dict[str, Any]:
     if not FILE_SERVER_SYNC_ENABLED:
         raise HTTPException(status_code=409, detail="Central folder sync is disabled (FILE_SERVER_SYNC_ENABLED=false)")
-    if FILE_SERVER_MIRROR_URL:
-        raise HTTPException(
-            status_code=409,
-            detail="Central folder upload needs the folder mounted directly; clear FILE_SERVER_MIRROR_URL",
-        )
     # The agent sends the real (possibly Thai) name as a UTF-8 field; browsers put it on the file part.
     filename = sanitize_central_filename(filename or file.filename)
     file_data = await file.read()

@@ -1,6 +1,6 @@
 import axios from "axios";
 
-import type { DashboardResponse, DashboardSettings, DashboardWidgetLayout, WorkspaceLayout } from "../types/dashboard";
+import type { WorkspaceLayout } from "../types/dashboard";
 
 export const api = axios.create({
   baseURL: "/api",
@@ -77,17 +77,6 @@ export type ExcelAgentStatus = {
   hostname: string | null;
   ip_address: string | null;
 };
-
-export async function fetchDashboard() {
-  const response = await api.get<DashboardResponse>("/data", {
-    params: { _ts: Date.now() },
-    headers: {
-      "Cache-Control": "no-cache",
-      Pragma: "no-cache",
-    },
-  });
-  return response.data;
-}
 
 export async function uploadExcel(file: File, category: ExcelUploadRecord["category"] = "inbound") {
   const formData = new FormData();
@@ -171,21 +160,6 @@ export async function fetchExcelCells(uploadId: string, sheet: string, cells: st
     data: Record<string, { value: unknown; number_format: string }>;
   }>(`/uploads/excel/${uploadId}/cells`, { sheet, cells });
   return response.data;
-}
-
-export async function saveDashboardSettings(settings: DashboardSettings) {
-  const response = await api.put("/settings/dashboard", settings);
-  return response.data;
-}
-
-export async function fetchDashboardWidgets() {
-  const response = await api.get<{ status: string; data: DashboardWidgetLayout }>("/dashboard/widgets");
-  return response.data.data;
-}
-
-export async function saveDashboardWidgets(layout: DashboardWidgetLayout) {
-  const response = await api.put<{ status: string; data: DashboardWidgetLayout }>("/dashboard/widgets", layout);
-  return response.data.data;
 }
 
 export async function fetchWorkspaceLayout() {

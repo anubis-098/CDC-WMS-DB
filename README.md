@@ -1,133 +1,53 @@
 # CJ WMS Dashboard
 
-CJ WMS Dashboard คือเว็บแสดงข้อมูลสถานะงานในคลังสินค้า CJ Logistics สำหรับติดตามงานหลักในคลังสินค้า ได้แก่
+หน้าจอ Dashboard สำหรับคลังสินค้า CJ Logistics แสดงบนจอ TV (Samsung Smart TV / Kiosk) โดยอ่านข้อมูลจากไฟล์ Excel `.xlsx`
 
-1. Inbound
-2. Pick
-3. Outbound
+- **หน้าเดียว:** เปิด `/` ใช้ได้ทั้งจอ TV และ PC การแก้ layout และการจัดการไฟล์ต้องใส่ Edit PIN
+- **ข้อมูล Excel:** ไฟล์ล่าสุดในโฟลเดอร์กลางบนเครื่อง Server เป็นข้อมูลของ Dashboard ส่งไฟล์เข้าได้ 2 ทาง:
+  - อัปโหลดผ่านหน้าเว็บ (Settings → ปลดล็อกด้วย PIN → Central folder)
+  - ให้โปรแกรม `CJWmsAgent.exe` บนเครื่อง User ส่งให้อัตโนมัติ (ดู [`client-agent/README.md`](client-agent/README.md))
 
-ระบบถูกออกแบบให้ User สามารถอัปโหลดไฟล์ Excel `.xlsx` เพื่อให้ระบบอ่านข้อมูลและนำไปแสดงผลบน Dashboard ได้ โดยมี 2 รูปแบบการใช้งานหลัก
+## โครงสร้าง
+| โฟลเดอร์ | เนื้อหา |
+|---|---|
+| `frontend/` | React + Vite + Tailwind + ApexCharts, ให้บริการด้วย nginx (`frontend/nginx/`) |
+| `backend/` | FastAPI + SQLAlchemy อ่าน Excel ด้วย openpyxl/pandas |
+| `database/init.sql` | ตารางของ MySQL 8.4 (`app_settings` เก็บ layout, `excel_uploads` เก็บไฟล์) |
+| `client-agent/` | โปรแกรมลูกข่ายส่ง Excel อัตโนมัติ (C#, build ด้วย compiler ที่มากับ Windows) |
+| `certs/` | ใบรับรอง HTTPS ของ nginx (ไม่ถูก commit) |
+| `IMPORTAN_DO_NOT_DELETE/CJWMSDashboard` | โฟลเดอร์กลางของ Excel (ตั้งด้วย `FILE_SERVER_HOST_PATH`) |
 
-- TV Display Mode: ใช้แสดงผลบน Samsung Smart TV / Kiosk Mode
-- PC Admin Mode: ใช้สำหรับอัปโหลดไฟล์, ตั้งค่า Dashboard, และ Custom Layout โดยต้อง Login ก่อนใช้งาน
-
----
-
-## Tech Stack
-
-### Frontend
-
-- React + Vite
-- ApexCharts
-- TailwindCSS
-
-### Backend
-
-- FastAPI
-- Python
-- Pandas / OpenPyXL สำหรับอ่านไฟล์ Excel
-
-### Database
-
-- MySQL
-
-### Container
-
-- Docker Compose
-- ยังไม่ใช้ในช่วงแรก แต่เตรียมโครงสร้างไว้สำหรับอนาคต
-
-### Target Display
-
-- Samsung Smart TV
-- Kiosk Mode
-- Browser Full Screen
-
----
-
-## Main Features
-
-### 1. Excel Upload
-
-User สามารถอัปโหลดไฟล์ Excel `.xlsx` ผ่านหน้าเว็บ
-
-ระบบจะอ่านข้อมูลจากไฟล์ Excel และแยกข้อมูลตามหมวดงาน เช่น
-
-- Inbound
-- Pick
-- Outbound
-
-ข้อมูลที่อ่านได้จะถูกบันทึกลง MySQL เพื่อใช้แสดงผลบน Dashboard
-
----
-
-### 2. Dashboard Display
-
-Dashboard แสดงภาพรวมสถานะงานในคลังสินค้า เช่น
-
-- จำนวนงานทั้งหมด
-- จำนวนงานที่เสร็จแล้ว
-- จำนวนงานคงค้าง
-- เปอร์เซ็นต์ความคืบหน้า
-- สถานะตามช่วงเวลา
-- กราฟเปรียบเทียบ Inbound / Pick / Outbound
-
----
-
-### 3. TV Display Mode
-
-หน้าจอสำหรับ Samsung Smart TV จะเน้น
-
-- ตัวอักษรใหญ่
-- สีชัดเจน
-- อ่านง่ายจากระยะไกล
-- Auto Refresh
-- Full Screen
-- ไม่ต้อง Login
-- ใช้ URL เฉพาะสำหรับเปิดบน TV
-
-ตัวอย่าง URL:
-
-```txt
-http://server-ip:8000/tv
+## ติดตั้งบนเครื่อง Server
+```powershell
+copy .env.example .env      # แก้ค่าใน .env
+docker compose up -d --build
 ```
+เปิด `http(s)://<server-ip>:<FRONTEND_PORT>` จากเครื่องอื่น ส่วน backend (8000) และ MySQL (3306) เปิดให้เฉพาะเครื่อง Server เองเท่านั้น
 
-## Central Excel folder (upload from the web)
+## HTTPS
+nginx เปิด HTTPS เองเมื่อเจอไฟล์ใบรับรองใน `certs/` ถ้าไม่มีจะทำงานเป็น HTTP ตามเดิม ใช้ port เดียวกัน (`FRONTEND_PORT`) และถ้าพิมพ์ `http://` จะถูกส่งต่อไป `https://` ให้เอง
 
-SMB (TCP 445) is blocked from the user VLAN, so users can no longer copy files into `\\10.84.194.51\CJWMSDashboard`. The dashboard page is now the way in: the folder lives on the dashboard server itself, and users upload into it over the same HTTPS port they already use to open the dashboard.
+1. วางไฟล์ใน `certs/`:
+   - `server.crt`: ใบรับรองแบบ PEM ถ้าออกโดย intermediate CA ให้ต่อใบ intermediate ไว้ท้ายไฟล์
+   - `server.key`: private key แบบ PEM ที่ไม่มีรหัสผ่าน
+2. ถ้ามีแต่ไฟล์ `.pfx` แปลงได้ด้วย (ระบบถามรหัสผ่านของ `.pfx`):
+   ```powershell
+   docker run --rm -it -v "${PWD}\certs:/certs" alpine/openssl pkcs12 -in /certs/server.pfx -nokeys -out /certs/server.crt
+   docker run --rm -it -v "${PWD}\certs:/certs" alpine/openssl pkcs12 -in /certs/server.pfx -nocerts -nodes -out /certs/server.key
+   ```
+3. `docker compose up -d frontend` แล้วตรวจด้วย `docker compose logs frontend` ต้องเห็น `cj-wms: HTTPS on`
+4. ตั้ง `HTTPS_REQUIRED=true` ใน `.env` เมื่อใช้งานจริง ระบบจะไม่ยอมเปิดเป็น HTTP ถ้าไฟล์ใบรับรองหาย
 
-1. Open the dashboard, click **Settings**, then **Unlock** and enter the Edit PIN.
-2. Drop an `.xlsx` file on **Central Excel folder** (or click it to choose a file).
-3. The backend checks that the file is a real workbook, saves it into the central folder, and loads it into the dashboard right away. TVs refresh by themselves.
+ใบรับรองต้องมี IP หรือชื่อที่ใช้เปิดเว็บ (เช่น `10.84.185.1`) ในช่อง Subject Alternative Name และทุกเครื่องที่เปิดเว็บ (PC, จอ TV, เครื่องที่รัน agent) ต้องเชื่อถือ CA ที่ออกใบนี้ ไม่อย่างนั้นเบราว์เซอร์จะขึ้นคำเตือน และ agent จะเชื่อมต่อไม่ได้
 
-A file with the same name as one already in the folder is first copied to `_history\<time>_<name>.xlsx` (the newest 30 are kept). The PIN unlock lasts up to 8 hours and locks again 10 seconds after Settings and Edit mode are closed. Five wrong PINs from one address block that address for 15 minutes.
+## ความปลอดภัย
+- **ทุกการแก้ไขต้องใช้ PIN:** อัปโหลด, แทนที่, ลบ, sync, บันทึก layout และเปลี่ยน sheet ต้องใช้ token จาก Edit PIN (อายุ 8 ชั่วโมง) ส่วนการอ่านข้อมูลสำหรับจอ TV ไม่ต้องใช้
+- **ล็อกเมื่อใส่ PIN ผิด:** ผิด 5 ครั้งจาก IP เดียว ล็อก IP นั้น 15 นาที
+- **สำรองไฟล์ชื่อซ้ำ:** ไฟล์ชื่อซ้ำในโฟลเดอร์กลางถูกสำรองไว้ที่ `_history` ก่อน เก็บไว้ล่าสุด 30 ไฟล์
+- **Agent ใช้ key แยก:** ใช้ `AGENT_API_KEY` (จำกัด IP ได้ด้วย `AGENT_ALLOWED_IPS`) ส่งได้แค่ไฟล์ Excel แก้ layout ไม่ได้
 
-Server set-up (Docker, `.env` next to `docker-compose.yml`):
-
-```env
-FILE_SERVER_SYNC_ENABLED=true
-FILE_SERVER_PATH=/smd
-FILE_SERVER_HOST_PATH=./IMPORTAN_DO_NOT_DELETE/CJWMSDashboard
-FILE_SERVER_MIRROR_URL=
-EDIT_MODE_PIN=<your 4-digit PIN>
+## ทดสอบ
+```powershell
+cd backend; python -m unittest test_central_folder_upload test_file_server_force_sync
+cd ..\frontend; npx tsc --noEmit
 ```
-
-`FILE_SERVER_HOST_PATH` mounts the central folder into the backend directly, so `scripts/smd-mirror-service.py` is no longer needed; stop it and leave `FILE_SERVER_MIRROR_URL` empty (uploads are refused while it is set). Every change (upload, replace, delete, sync, layout save, sheet switch, settings) now requires the PIN token; reading data for the TV stays open.
-
-### Automatic upload from a user PC
-
-To send the newest Excel every 30 minutes without anyone uploading by hand, install `CJWmsAgent.exe` from `client-agent/` on a PC that stays on. It uses the same URL as the dashboard, so no new firewall port is needed. Build, signing and setup steps (Thai) are in `client-agent/README.md`.
-
-## Automatic Excel sync from SMD File Server
-
-The Backend can keep one managed Excel upload synchronized with the newest `.xlsx` file in a directory. Widgets keep using the same upload ID when the source file changes.
-
-```env
-FILE_SERVER_SYNC_ENABLED=true
-FILE_SERVER_PATH=\\10.84.194.51\CJWMSDashboard
-FILE_SERVER_SYNC_SECONDS=1800
-FILE_SERVER_MAX_FILE_MB=25
-```
-
-The Windows account running the Backend must have read permission on the UNC share. When the Backend runs in a Linux Docker container, mount the SMB share on the Docker host and set `FILE_SERVER_PATH` to that mounted container path, such as `/smd`. Do not put File Server credentials in Git.
-
-The **Sync latest Excel now** button forces a fresh copy and import even when the filename, size, and modification time are unchanged. It preserves the managed upload ID, clears the Excel cache, updates the last successful sync time, and refreshes connected widgets. Scheduled syncs still skip unchanged files. When using `scripts/smd-mirror-service.py`, update and restart that service together with the backend so manual sync also forces a fresh copy from the share.
