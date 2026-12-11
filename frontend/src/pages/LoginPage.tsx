@@ -1,26 +1,25 @@
 import { FormEvent, useState } from "react";
 import { LockKeyhole } from "lucide-react";
 
-import { login } from "../services/api";
+import { apiErrorDetail, verifyEditPin } from "../services/api";
 
 type LoginPageProps = {
   onLogin: () => void;
 };
 
 export function LoginPage({ onLogin }: LoginPageProps) {
-  const [username, setUsername] = useState("admin");
-  const [password, setPassword] = useState("");
+  const [pin, setPin] = useState("");
   const [error, setError] = useState("");
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError("");
     try {
-      await login(username, password || "dev");
-      window.localStorage.setItem("cj-wms-auth", "dev-token");
+      await verifyEditPin(pin);
       onLogin();
-    } catch {
-      setError("Login failed");
+    } catch (loginError) {
+      setError(apiErrorDetail(loginError) ?? "Login failed");
+      setPin("");
     }
   }
 
@@ -31,12 +30,15 @@ export function LoginPage({ onLogin }: LoginPageProps) {
         <h1 className="text-3xl font-black text-cj-navy">CJ WMS Login</h1>
         <div className="mt-6 space-y-4">
           <label className="block">
-            <span className="text-sm font-black uppercase text-slate-500">Username</span>
-            <input className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2" value={username} onChange={(event) => setUsername(event.target.value)} />
-          </label>
-          <label className="block">
-            <span className="text-sm font-black uppercase text-slate-500">Password</span>
-            <input className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2" type="password" value={password} onChange={(event) => setPassword(event.target.value)} />
+            <span className="text-sm font-black uppercase text-slate-500">Edit PIN</span>
+            <input
+              className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2"
+              inputMode="numeric"
+              maxLength={4}
+              type="password"
+              value={pin}
+              onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 4))}
+            />
           </label>
         </div>
         {error && <p className="mt-4 rounded-md bg-rose-50 px-3 py-2 text-sm font-bold text-rose-700">{error}</p>}

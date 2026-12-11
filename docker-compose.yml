@@ -37,11 +37,15 @@ services:
       FILE_SERVER_MAX_FILE_MB: ${FILE_SERVER_MAX_FILE_MB:-25}
       FILE_SERVER_MIRROR_URL: ${FILE_SERVER_MIRROR_URL:-}
       FILE_SERVER_MIRROR_TOKEN: ${FILE_SERVER_MIRROR_TOKEN:-}
+      FILE_SERVER_HISTORY_KEEP: ${FILE_SERVER_HISTORY_KEEP:-30}
+      EDIT_MODE_PIN: ${EDIT_MODE_PIN:-4444}
+      EDIT_TOKEN_TTL_SECONDS: ${EDIT_TOKEN_TTL_SECONDS:-28800}
     ports:
       - "8000:8000"
     volumes:
       - ./uploads:/uploads
-      - ./smd-cache:/smd:ro
+      # The central Excel folder on this host. Writable so users can upload into it from the web page.
+      - ${FILE_SERVER_HOST_PATH:-./smd-cache}:/smd
     depends_on:
       mysql:
         condition: service_healthy

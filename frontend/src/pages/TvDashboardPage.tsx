@@ -1,8 +1,8 @@
-import { FileSpreadsheet, KeyRound, LoaderCircle, Moon, Pencil, Plus, RefreshCw, Save, Settings, Sun, Trash2, X } from "lucide-react";
-import { ChangeEvent, useEffect, useRef, useState } from "react";
+import { FileSpreadsheet, FolderUp, KeyRound, LoaderCircle, Lock, LockOpen, Moon, Pencil, Plus, RefreshCw, Save, Settings, Sun, Trash2, X } from "lucide-react";
+import { ChangeEvent, DragEvent, useEffect, useRef, useState } from "react";
 
 import { BoxWorkspaceEditor } from "../components/workspace/BoxWorkspaceEditor";
-import { deleteExcelUpload, fetchExcelSheets, fetchExcelUploads, fetchFileServerSyncStatus, fetchWorkspaceLayout, replaceExcelUpload, switchWorkspaceUploadSheet, syncFileServerNow, uploadExcel, verifyEditPin } from "../services/api";
+import { apiErrorDetail, deleteExcelUpload, EDIT_ACCESS_EXPIRED_EVENT, fetchExcelSheets, fetchExcelUploads, fetchFileServerSyncStatus, fetchWorkspaceLayout, getEditToken, lockEditAccess, replaceExcelUpload, switchWorkspaceUploadSheet, syncFileServerNow, uploadExcel, uploadToCentralFolder, verifyEditPin } from "../services/api";
 import type { ExcelUploadRecord, FileServerSyncStatus } from "../services/api";
 
 function formatDateTime(date: Date) {
@@ -28,6 +28,13 @@ export function TvDashboardPage() {
   const [editPin, setEditPin] = useState("");
   const [pinError, setPinError] = useState("");
   const [isVerifyingPin, setIsVerifyingPin] = useState(false);
+  const [pinPurpose, setPinPurpose] = useState<"edit" | "files">("edit");
+  const [hasEditAccess, setHasEditAccess] = useState(() => Boolean(getEditToken()));
+  const [centralUploadProgress, setCentralUploadProgress] = useState<number | null>(null);
+  const [isDraggingCentralFile, setIsDraggingCentralFile] = useState(false);
+  const centralFileInputRef = useRef<HTMLInputElement>(null);
+  const isEditModeRef = useRef(false);
+  isEditModeRef.current = isEditMode;
   const pinInputRef = useRef<HTMLInputElement>(null);
   const [cancelRequestId, setCancelRequestId] = useState(0);
   const [saveRequestId, setSaveRequestId] = useState(0);
@@ -70,15 +77,49 @@ export function TvDashboardPage() {
     try {
       await verifyEditPin(editPin);
       closePinPrompt();
-      setIsEditMode(true);
-    } catch {
-      setPinError("Incorrect PIN");
+      setHasEditAccess(true);
+      if (pinPurpose === "edit") setIsEditMode(true);
+      else setIsSettingsOpen(true);
+    } catch (error) {
+      setPinError(apiErrorDetail(error) ?? "Incorrect PIN");
       setEditPin("");
       window.setTimeout(() => pinInputRef.current?.focus(), 0);
     } finally {
       setIsVerifyingPin(false);
     }
   }
+
+  function openPinPrompt(purpose: "edit" | "files") {
+    setPinPurpose(purpose);
+    setPinError("");
+    setEditPin("");
+    setIsPinPromptOpen(true);
+  }
+
+  useEffect(() => {
+    function handleAccessExpired() {
+      setHasEditAccess(false);
+      setUploadStatus("PIN session expired. Unlock again to make changes.");
+      // Keep unsaved layout edits: ask for the PIN again, then the user can press Save once more.
+      if (isEditModeRef.current) {
+        setIsSavingEdit(false);
+        openPinPrompt("edit");
+      }
+    }
+    window.addEventListener(EDIT_ACCESS_EXPIRED_EVENT, handleAccessExpired);
+    return () => window.removeEventListener(EDIT_ACCESS_EXPIRED_EVENT, handleAccessExpired);
+  }, []);
+
+  useEffect(() => {
+    // Re-lock a shared screen shortly after nobody is editing or managing files.
+    // The delay lets the final layout save that runs on exit finish with its token.
+    if (!hasEditAccess || isEditMode || isSettingsOpen || isPinPromptOpen) return;
+    const timer = window.setTimeout(() => {
+      lockEditAccess();
+      setHasEditAccess(false);
+    }, 10000);
+    return () => window.clearTimeout(timer);
+  }, [hasEditAccess, isEditMode, isSettingsOpen, isPinPromptOpen]);
 
   useEffect(() => {
     function updateDisplayScale() {
@@ -133,6 +174,7 @@ export function TvDashboardPage() {
       .catch(() => setUploadStatus("Database unavailable"));
 
     function handleOutsidePointer(event: globalThis.PointerEvent) {
+      if ((event.target as Element | null)?.closest?.("[data-keep-settings-open]")) return;
       if (!settingsRef.current?.contains(event.target as Node)) setIsSettingsOpen(false);
     }
 
@@ -217,30 +259,60 @@ export function TvDashboardPage() {
     }
   }
 
+  async function refreshUploadsAndSyncStatus() {
+    const uploads = await fetchExcelUploads();
+    const sheetEntries = await Promise.all(uploads.map(async (upload) => {
+      try {
+        return [upload.id, (await fetchExcelSheets(upload.id)).data] as const;
+      } catch {
+        return [upload.id, []] as const;
+      }
+    }));
+    setExcelUploads(uploads);
+    setUploadSheets(Object.fromEntries(sheetEntries));
+    setFileServerStatus(await fetchFileServerSyncStatus());
+  }
+
   async function handleFileServerSync() {
     setIsSyncingFileServer(true);
-    setUploadStatus("Reloading latest Excel from SMD File Server...");
+    setUploadStatus("Reloading latest Excel from the central folder...");
     try {
       const result = await syncFileServerNow();
-      const uploads = await fetchExcelUploads();
-      const sheetEntries = await Promise.all(uploads.map(async (upload) => {
-        try {
-          return [upload.id, (await fetchExcelSheets(upload.id)).data] as const;
-        } catch {
-          return [upload.id, []] as const;
-        }
-      }));
-      setExcelUploads(uploads);
-      setUploadSheets(Object.fromEntries(sheetEntries));
-      setFileServerStatus(await fetchFileServerSyncStatus());
+      await refreshUploadsAndSyncStatus();
       setUploadStatus(result.changed ? `Synchronized ${result.filename}` : `${result.filename} is already up to date`);
     } catch (error) {
-      const detail = (error as { response?: { data?: { detail?: string } } }).response?.data?.detail;
-      setUploadStatus(detail ?? "File Server sync failed");
+      setUploadStatus(apiErrorDetail(error) ?? "Central folder sync failed");
       setFileServerStatus(await fetchFileServerSyncStatus().catch(() => fileServerStatus));
     } finally {
       setIsSyncingFileServer(false);
     }
+  }
+
+  async function uploadCentralFile(file: File | undefined) {
+    if (!file || centralUploadProgress !== null) return;
+    if (!file.name.toLowerCase().endsWith(".xlsx")) {
+      setUploadStatus("Only .xlsx files are supported");
+      return;
+    }
+    setCentralUploadProgress(0);
+    setUploadStatus(`Uploading ${file.name} to the central folder...`);
+    try {
+      const result = await uploadToCentralFolder(file, setCentralUploadProgress);
+      await refreshUploadsAndSyncStatus().catch(() => undefined);
+      setUploadStatus(`${result.uploaded_filename} saved to the central folder and loaded on the dashboard`);
+    } catch (error) {
+      setUploadStatus(apiErrorDetail(error) ?? "Upload to the central folder failed");
+      setFileServerStatus(await fetchFileServerSyncStatus().catch(() => fileServerStatus));
+    } finally {
+      setCentralUploadProgress(null);
+    }
+  }
+
+  function handleCentralDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    setIsDraggingCentralFile(false);
+    if (!hasEditAccess) return;
+    void uploadCentralFile(event.dataTransfer.files?.[0]);
   }
 
   function formatFileSize(bytes: number) {
@@ -285,16 +357,43 @@ export function TvDashboardPage() {
                     <h2 className="text-sm font-black text-cj-navy">Excel files</h2>
                     <p className="text-[10px] font-bold text-slate-400">{excelUploads.length} file{excelUploads.length === 1 ? "" : "s"}</p>
                   </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                  {hasEditAccess ? (isEditMode ? null : (
+                    <button
+                      aria-label="Lock file management"
+                      className="grid h-8 w-8 place-items-center rounded-md border border-emerald-200 text-emerald-600 transition hover:border-slate-300 hover:text-slate-600"
+                      title="Unlocked. Click to lock."
+                      type="button"
+                      onClick={() => {
+                        lockEditAccess();
+                        setHasEditAccess(false);
+                      }}
+                    >
+                      <LockOpen className="h-4 w-4" />
+                    </button>
+                  )) : (
+                    <button
+                      aria-label="Unlock file management with PIN"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-md border border-cj-blue px-2 text-[10px] font-black text-cj-blue transition hover:bg-blue-50"
+                      title="Enter the PIN to upload, replace, delete or sync files"
+                      type="button"
+                      onClick={() => openPinPrompt("files")}
+                    >
+                      <Lock className="h-4 w-4" />
+                      Unlock
+                    </button>
+                  )}
                   <button
                     aria-label="Upload Excel"
                     className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-cj-navy text-white transition hover:bg-cj-blue disabled:cursor-not-allowed disabled:opacity-50"
-                    disabled={isUploading}
+                    disabled={isUploading || !hasEditAccess}
                     title="Upload Excel"
                     type="button"
                     onClick={() => openExcelPicker("inbound")}
                   >
                     {isUploading && !uploadTarget?.replaceId ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
                   </button>
+                  </div>
                   <input
                     ref={fileInputRef}
                     className="hidden"
@@ -323,7 +422,7 @@ export function TvDashboardPage() {
                                 <select
                                   aria-label={`Sheet used by widgets for ${upload.filename}`}
                                   className="mt-1 h-8 w-full rounded border border-slate-200 bg-white px-2 text-[11px] font-bold text-cj-navy outline-none focus:border-cj-blue disabled:bg-slate-50 disabled:text-slate-400"
-                                  disabled={switchingSheetUploadId === upload.id || (uploadSheets[upload.id]?.length ?? 0) === 0}
+                                  disabled={!hasEditAccess || switchingSheetUploadId === upload.id || (uploadSheets[upload.id]?.length ?? 0) === 0}
                                   title="Switch every widget using this file to another Sheet"
                                   value={activeUploadSheets[upload.id] ?? ""}
                                   onChange={(event) => handleSwitchUploadSheet(upload.id, event.target.value)}
@@ -333,7 +432,7 @@ export function TvDashboardPage() {
                                 </select>
                               </div>
                               {switchingSheetUploadId === upload.id ? <LoaderCircle className="h-4 w-4 shrink-0 animate-spin text-cj-blue" /> : null}
-                              {!upload.managed ? <button
+                              {!upload.managed && hasEditAccess ? <button
                                 aria-label={`Replace ${upload.filename}`}
                                 className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-cj-blue transition hover:bg-blue-50 disabled:opacity-40"
                                 disabled={isUploading}
@@ -343,7 +442,7 @@ export function TvDashboardPage() {
                               >
                                 {isUploading && uploadTarget?.replaceId === upload.id ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
                               </button> : null}
-                              {!upload.managed ? <button
+                              {!upload.managed && hasEditAccess ? <button
                                 aria-label={`Delete ${upload.filename}`}
                                 className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-red-500 transition hover:bg-red-50 hover:text-red-700 disabled:opacity-40"
                                 disabled={deletingUploadId === upload.id || isUploading}
@@ -362,21 +461,57 @@ export function TvDashboardPage() {
                 <section className="border-t border-slate-100 px-4 py-3">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <h2 className="text-sm font-black text-cj-navy">SMD File Server</h2>
-                      <p className="mt-0.5 truncate text-[10px] font-bold text-slate-400" title={fileServerStatus?.path}>{fileServerStatus?.path ?? "Status unavailable"}</p>
+                      <h2 className="text-sm font-black text-cj-navy">Central Excel folder</h2>
+                      <p className="mt-0.5 text-[10px] font-bold text-slate-400">The newest file here drives the dashboard.</p>
                     </div>
                     <button
-                      aria-label="Sync latest Excel from SMD File Server"
+                      aria-label="Reload latest Excel from the central folder"
                       className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-cj-blue px-2 text-[10px] font-black text-cj-blue transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-40"
-                      disabled={!fileServerStatus?.enabled || isSyncingFileServer}
-                      title="Sync latest Excel now"
+                      disabled={!fileServerStatus?.enabled || isSyncingFileServer || !hasEditAccess}
+                      title="Reload latest Excel now"
                       type="button"
                       onClick={handleFileServerSync}
                     >
                       <RefreshCw className={`h-4 w-4 ${isSyncingFileServer ? "animate-spin" : ""}`} />
-                      Sync latest Excel now
+                      Reload
                     </button>
                   </div>
+                  <div
+                    onDragLeave={() => setIsDraggingCentralFile(false)}
+                    onDragOver={(event) => {
+                      event.preventDefault();
+                      if (hasEditAccess) setIsDraggingCentralFile(true);
+                    }}
+                    onDrop={handleCentralDrop}
+                  >
+                  <button
+                    aria-label="Upload a new Excel file to the central folder"
+                    className={`mt-2 flex w-full flex-col items-center justify-center gap-1 rounded-md border-2 border-dashed px-3 py-4 text-center transition disabled:cursor-not-allowed disabled:opacity-50 ${isDraggingCentralFile ? "border-cj-blue bg-blue-50" : "border-slate-300 bg-white hover:border-cj-blue hover:bg-blue-50/50"}`}
+                    disabled={!hasEditAccess || !fileServerStatus?.enabled || centralUploadProgress !== null}
+                    title={hasEditAccess ? "Choose or drop an .xlsx file" : "Unlock with the PIN first"}
+                    type="button"
+                    onClick={() => centralFileInputRef.current?.click()}
+                  >
+                    {centralUploadProgress !== null ? <LoaderCircle className="h-5 w-5 animate-spin text-cj-blue" /> : <FolderUp className="h-5 w-5 text-cj-blue" />}
+                    <span className="text-[11px] font-black text-cj-navy">
+                      {centralUploadProgress !== null
+                        ? centralUploadProgress < 100 ? `Uploading ${centralUploadProgress}%` : "Loading into dashboard..."
+                        : hasEditAccess ? "Drop .xlsx here or click to choose" : "Unlock with the PIN to upload"}
+                    </span>
+                    <span className="text-[9px] font-bold text-slate-400">Replaces the dashboard data right away. A file with the same name is backed up first.</span>
+                  </button>
+                  </div>
+                  <input
+                    ref={centralFileInputRef}
+                    className="hidden"
+                    type="file"
+                    accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = "";
+                      void uploadCentralFile(file);
+                    }}
+                  />
                   <div className="mt-2 grid grid-cols-[72px_minmax(0,1fr)] gap-x-2 gap-y-1 rounded border border-slate-200 bg-slate-50 p-2 text-[10px] font-bold">
                     <span className="text-slate-400">Status</span>
                     <span className={fileServerStatus?.state === "error" ? "text-red-600" : fileServerStatus?.enabled ? "text-emerald-600" : "text-slate-500"}>{fileServerStatus?.message ?? "Unavailable"}</span>
@@ -456,9 +591,8 @@ export function TvDashboardPage() {
               title="Edit"
               type="button"
               onClick={() => {
-                setPinError("");
-                setEditPin("");
-                setIsPinPromptOpen(true);
+                if (hasEditAccess) setIsEditMode(true);
+                else openPinPrompt("edit");
               }}
             >
               <Pencil className="h-4 w-4" />
@@ -468,7 +602,7 @@ export function TvDashboardPage() {
       </header>
 
       {isPinPromptOpen ? (
-        <div className="fixed inset-0 z-[100] grid place-items-center bg-slate-950/35 px-4" role="dialog" aria-modal="true" aria-labelledby="edit-pin-title">
+        <div data-keep-settings-open className="fixed inset-0 z-[100] grid place-items-center bg-slate-950/35 px-4" role="dialog" aria-modal="true" aria-labelledby="edit-pin-title">
           <form
             className="relative w-full max-w-sm rounded-lg border border-slate-200 bg-white p-5 shadow-panel"
               onSubmit={(event) => {
@@ -489,7 +623,7 @@ export function TvDashboardPage() {
               <span className="grid h-10 w-10 place-items-center rounded-md bg-blue-50 text-cj-blue"><KeyRound className="h-5 w-5" /></span>
               <div>
                 <h2 id="edit-pin-title" className="text-base font-black text-cj-navy">Enter Edit PIN</h2>
-                <p className="text-[10px] font-bold text-slate-400">Enter the 4-digit PIN to customize the workspace.</p>
+                <p className="text-[10px] font-bold text-slate-400">{pinPurpose === "edit" ? "Enter the 4-digit PIN to customize the workspace." : "Enter the 4-digit PIN to manage Excel files."}</p>
               </div>
             </div>
             <label className="mt-5 block text-[10px] font-black uppercase tracking-wide text-slate-500">
@@ -510,7 +644,7 @@ export function TvDashboardPage() {
               />
             </label>
             {pinError ? <p className="mt-2 text-center text-xs font-bold text-red-600">{pinError}</p> : null}
-            <button className="mt-4 h-10 w-full rounded-md bg-cj-blue text-sm font-black text-white transition hover:bg-cj-navy disabled:cursor-wait disabled:opacity-60" disabled={isVerifyingPin || editPin.length !== 4} type="submit">{isVerifyingPin ? "Checking..." : "Unlock Edit Mode"}</button>
+            <button className="mt-4 h-10 w-full rounded-md bg-cj-blue text-sm font-black text-white transition hover:bg-cj-navy disabled:cursor-wait disabled:opacity-60" disabled={isVerifyingPin || editPin.length !== 4} type="submit">{isVerifyingPin ? "Checking..." : pinPurpose === "edit" ? "Unlock Edit Mode" : "Unlock File Management"}</button>
             <p className="mt-4 border-t border-slate-100 pt-3 text-[10px] font-bold leading-relaxed text-slate-400">
               To change this PIN, edit <code className="rounded bg-slate-100 px-1 text-cj-navy">EDIT_MODE_PIN</code> in the server <code className="rounded bg-slate-100 px-1 text-cj-navy">.env</code>, then restart the backend.
             </p>

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 
 import { TvDashboardPage } from "./pages/TvDashboardPage";
-import { fetchDashboard } from "./services/api";
+import { fetchDashboard, getEditToken } from "./services/api";
 import type { DashboardResponse } from "./types/dashboard";
 
 const AdminDashboardPage = lazy(() => import("./pages/AdminDashboardPage").then((module) => ({ default: module.AdminDashboardPage })));
@@ -21,7 +21,7 @@ const defaultSettings = {
 function App() {
   const [path, setPath] = useState(window.location.pathname);
   const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
-  const [isAuthenticated, setIsAuthenticated] = useState(() => Boolean(window.localStorage.getItem("cj-wms-auth")));
+  const [isAuthenticated, setIsAuthenticated] = useState(() => Boolean(getEditToken()));
 
   useEffect(() => {
     const handlePopState = () => setPath(window.location.pathname);

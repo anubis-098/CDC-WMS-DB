@@ -7,6 +7,44 @@ export const api = axios.create({
   timeout: 30000,
 });
 
+const EDIT_TOKEN_KEY = "cj-wms-edit-token";
+export const EDIT_ACCESS_EXPIRED_EVENT = "edit-access-expired";
+
+export function getEditToken() {
+  return window.sessionStorage.getItem(EDIT_TOKEN_KEY);
+}
+
+function setEditToken(token: string) {
+  window.sessionStorage.setItem(EDIT_TOKEN_KEY, token);
+}
+
+export function lockEditAccess() {
+  const token = getEditToken();
+  window.sessionStorage.removeItem(EDIT_TOKEN_KEY);
+  if (token) {
+    void api.post("/auth/logout", null, { headers: { Authorization: `Bearer ${token}` } }).catch(() => undefined);
+  }
+}
+
+api.interceptors.request.use((config) => {
+  const token = getEditToken();
+  if (token && !config.headers.Authorization) config.headers.Authorization = `Bearer ${token}`;
+  return config;
+});
+
+api.interceptors.response.use(undefined, (error) => {
+  if (error?.response?.status === 401 && getEditToken() && !String(error.config?.url ?? "").startsWith("/auth/")) {
+    window.sessionStorage.removeItem(EDIT_TOKEN_KEY);
+    window.dispatchEvent(new Event(EDIT_ACCESS_EXPIRED_EVENT));
+  }
+  return Promise.reject(error);
+});
+
+export function apiErrorDetail(error: unknown) {
+  const detail = (error as { response?: { data?: { detail?: unknown } } }).response?.data?.detail;
+  return typeof detail === "string" ? detail : null;
+}
+
 export type ExcelUploadRecord = {
   id: string;
   category: "inbound" | "pick" | "outbound";
@@ -71,6 +109,22 @@ export async function fetchFileServerSyncStatus() {
 
 export async function syncFileServerNow() {
   const response = await api.post<{ status: string; data: { changed: boolean; upload_id: string; filename: string } }>("/file-server/sync");
+  return response.data.data;
+}
+
+export async function uploadToCentralFolder(file: File, onProgress?: (percent: number) => void) {
+  const formData = new FormData();
+  formData.append("file", file);
+  const response = await api.post<{
+    status: string;
+    data: { changed: boolean; upload_id: string; filename: string; uploaded_filename: string; size: number };
+  }>("/file-server/upload", formData, {
+    headers: { "Content-Type": "multipart/form-data" },
+    timeout: 300000,
+    onUploadProgress: (event) => {
+      if (onProgress && event.total) onProgress(Math.round((event.loaded / event.total) * 100));
+    },
+  });
   return response.data.data;
 }
 
@@ -143,12 +197,8 @@ export async function switchWorkspaceUploadSheet(uploadId: string, sheet: string
   return response.data;
 }
 
-export async function login(username: string, password: string) {
-  const response = await api.post("/auth/login", { username, password });
-  return response.data;
-}
-
 export async function verifyEditPin(pin: string) {
-  const response = await api.post<{ status: string }>("/auth/edit-pin", { pin });
+  const response = await api.post<{ status: string; access_token: string; expires_in: number }>("/auth/edit-pin", { pin });
+  setEditToken(response.data.access_token);
   return response.data;
 }

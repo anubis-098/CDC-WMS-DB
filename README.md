@@ -91,6 +91,28 @@ Dashboard แสดงภาพรวมสถานะงานในคลั�
 http://server-ip:8000/tv
 ```
 
+## Central Excel folder (upload from the web)
+
+SMB (TCP 445) is blocked from the user VLAN, so users can no longer copy files into `\\10.84.194.51\CJWMSDashboard`. The dashboard page is now the way in: the folder lives on the dashboard server itself, and users upload into it over the same HTTPS port they already use to open the dashboard.
+
+1. Open the dashboard, click **Settings**, then **Unlock** and enter the Edit PIN.
+2. Drop an `.xlsx` file on **Central Excel folder** (or click it to choose a file).
+3. The backend checks that the file is a real workbook, saves it into the central folder, and loads it into the dashboard right away. TVs refresh by themselves.
+
+A file with the same name as one already in the folder is first copied to `_history\<time>_<name>.xlsx` (the newest 30 are kept). The PIN unlock lasts up to 8 hours and locks again 10 seconds after Settings and Edit mode are closed. Five wrong PINs from one address block that address for 15 minutes.
+
+Server set-up (Docker, `.env` next to `docker-compose.yml`):
+
+```env
+FILE_SERVER_SYNC_ENABLED=true
+FILE_SERVER_PATH=/smd
+FILE_SERVER_HOST_PATH=./IMPORTAN_DO_NOT_DELETE/CJWMSDashboard
+FILE_SERVER_MIRROR_URL=
+EDIT_MODE_PIN=<your 4-digit PIN>
+```
+
+`FILE_SERVER_HOST_PATH` mounts the central folder into the backend directly, so `scripts/smd-mirror-service.py` is no longer needed; stop it and leave `FILE_SERVER_MIRROR_URL` empty (uploads are refused while it is set). Every change (upload, replace, delete, sync, layout save, sheet switch, settings) now requires the PIN token; reading data for the TV stays open.
+
 ## Automatic Excel sync from SMD File Server
 
 The Backend can keep one managed Excel upload synchronized with the newest `.xlsx` file in a directory. Widgets keep using the same upload ID when the source file changes.

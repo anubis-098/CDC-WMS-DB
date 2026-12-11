@@ -2,9 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hmac
 import json
 import math
 import os
+import re
+import secrets
+import shutil
+import tempfile
 import uuid
 from collections import OrderedDict
 from datetime import date, datetime, timedelta, timezone
@@ -17,7 +22,7 @@ from urllib.parse import quote_plus
 from urllib.request import Request as UrlRequest, urlopen
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.encoders import jsonable_encoder
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
@@ -46,6 +51,16 @@ FILE_SERVER_MIRROR_URL = os.getenv("FILE_SERVER_MIRROR_URL", "").strip()
 FILE_SERVER_MIRROR_TOKEN = os.getenv("FILE_SERVER_MIRROR_TOKEN", "")
 APP_TIMEZONE = os.getenv("APP_TIMEZONE", "Asia/Bangkok")
 EDIT_MODE_PIN = os.getenv("EDIT_MODE_PIN", "4444")
+EDIT_TOKEN_TTL_SECONDS = max(300, int(os.getenv("EDIT_TOKEN_TTL_SECONDS", str(8 * 60 * 60))))
+PIN_MAX_FAILURES = 5
+PIN_FAILURE_WINDOW_SECONDS = 15 * 60
+PIN_LOCKOUT_SECONDS = 15 * 60
+CENTRAL_HISTORY_DIRNAME = "_history"
+CENTRAL_HISTORY_KEEP = max(1, int(os.getenv("FILE_SERVER_HISTORY_KEEP", "30")))
+edit_tokens: dict[str, float] = {}
+pin_failures: dict[str, list[float]] = {}
+pin_lockouts: dict[str, float] = {}
+auth_lock = Lock()
 excel_sheet_cache: OrderedDict[tuple[str, str], tuple[float, str, list[list[Any]], list[list[str]]]] = OrderedDict()
 excel_cache_lock = Lock()
 excel_sheet_locks: dict[tuple[str, str], Lock] = {}
@@ -86,11 +101,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-
-class LoginRequest(BaseModel):
-    username: str
-    password: str
 
 
 class EditPinRequest(BaseModel):
@@ -464,6 +474,48 @@ def require_database_error(exc: SQLAlchemyError) -> HTTPException:
     return HTTPException(status_code=503, detail=f"Database unavailable: {exc}")
 
 
+class SyncBusyError(RuntimeError):
+    """Raised when another File Server sync currently holds the sync lock."""
+
+
+def client_ip(request: Request | None) -> str | None:
+    """Return the browser's address; nginx forwards it in X-Real-IP."""
+    if request is None:
+        return None
+    forwarded = (request.headers.get("x-real-ip") or "").strip()
+    if forwarded:
+        return forwarded[:45]
+    return request.client.host[:45] if request.client else None
+
+
+def issue_edit_token() -> str:
+    token = secrets.token_urlsafe(32)
+    now = monotonic()
+    with auth_lock:
+        for existing_token, expiry in list(edit_tokens.items()):
+            if expiry <= now:
+                edit_tokens.pop(existing_token, None)
+        edit_tokens[token] = now + EDIT_TOKEN_TTL_SECONDS
+    return token
+
+
+def bearer_token(authorization: str | None) -> str:
+    scheme, _, token = (authorization or "").partition(" ")
+    return token.strip() if scheme.lower() == "bearer" else ""
+
+
+def require_edit_access(authorization: str | None = Header(default=None)) -> None:
+    """Allow a change only with a token issued by a correct Edit PIN."""
+    token = bearer_token(authorization)
+    if not token:
+        raise HTTPException(status_code=401, detail="Edit PIN required")
+    with auth_lock:
+        expiry = edit_tokens.get(token)
+        if expiry is None or expiry <= monotonic():
+            edit_tokens.pop(token, None)
+            raise HTTPException(status_code=401, detail="Edit session expired; enter the PIN again")
+
+
 def now_string() -> str:
     return datetime.now(ZoneInfo(APP_TIMEZONE)).strftime("%Y-%m-%d %H:%M:%S")
 
@@ -485,7 +537,7 @@ def record_audit_event(
                 widget_id=widget_id,
                 widget_type=widget_type,
                 actor=actor,
-                ip_address=request.client.host if request and request.client else None,
+                ip_address=client_ip(request),
                 user_agent=request.headers.get("user-agent")[:500] if request and request.headers.get("user-agent") else None,
                 details=details,
                 created_at=datetime.now(ZoneInfo(APP_TIMEZONE)).replace(tzinfo=None),
@@ -713,7 +765,7 @@ def sync_latest_file_server_excel(force: bool = False) -> dict[str, Any]:
     if not FILE_SERVER_SYNC_ENABLED:
         raise RuntimeError("Automatic File Server sync is disabled")
     if not file_server_sync_lock.acquire(blocking=False):
-        raise RuntimeError("A File Server sync is already running")
+        raise SyncBusyError("A File Server sync is already running")
 
     file_server_sync_status.update({"state": "checking", "last_checked_at": now_string(), "message": "Scanning File Server"})
     try:
@@ -877,7 +929,7 @@ def get_file_server_sync_status() -> dict[str, Any]:
     return {"status": "success", "data": dict(file_server_sync_status)}
 
 
-@app.post("/file-server/sync")
+@app.post("/file-server/sync", dependencies=[Depends(require_edit_access)])
 async def sync_file_server_now() -> dict[str, Any]:
     try:
         result = await run_file_server_sync(force=True)
@@ -888,6 +940,119 @@ async def sync_file_server_now() -> dict[str, Any]:
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"File Server sync failed: {exc}") from exc
     return {"status": "success", "data": result}
+
+
+INVALID_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+WINDOWS_RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL", *(f"COM{n}" for n in range(1, 10)), *(f"LPT{n}" for n in range(1, 10))}
+
+
+def sanitize_central_filename(filename: str | None) -> str:
+    """Keep only a safe base name that Windows Explorer can also open from the shared folder."""
+    name = Path((filename or "").replace("\\", "/")).name
+    name = INVALID_FILENAME_CHARS.sub("_", name).strip().strip(".").strip()
+    if not name.lower().endswith(".xlsx") or name.startswith("~$"):
+        raise HTTPException(status_code=400, detail="Only .xlsx files are supported")
+    stem = name[:-5].strip() or "upload"
+    if stem.upper() in WINDOWS_RESERVED_NAMES:
+        stem = f"_{stem}"
+    return f"{stem[:150]}.xlsx"
+
+
+def validate_xlsx_bytes(file_data: bytes) -> None:
+    if not file_data:
+        raise HTTPException(status_code=400, detail="The uploaded file is empty")
+    if len(file_data) > FILE_SERVER_MAX_FILE_BYTES:
+        raise HTTPException(status_code=413, detail=f"Excel file must not exceed {FILE_SERVER_MAX_FILE_BYTES // (1024 * 1024)} MB")
+    if not file_data.startswith(b"PK\x03\x04"):
+        raise HTTPException(status_code=400, detail="The file is not a valid .xlsx workbook")
+    try:
+        workbook = load_workbook(BytesIO(file_data), read_only=True)
+        workbook.close()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"The Excel file could not be opened: {exc}") from exc
+
+
+def prune_central_history(history_folder: Path) -> None:
+    backups = sorted(
+        (path for path in history_folder.iterdir() if path.is_file()),
+        key=lambda path: path.stat().st_mtime_ns,
+        reverse=True,
+    )
+    for old_backup in backups[CENTRAL_HISTORY_KEEP:]:
+        old_backup.unlink(missing_ok=True)
+
+
+def store_central_folder_file(filename: str, file_data: bytes) -> Path:
+    """Write the workbook into the central folder atomically, keeping a copy of any file it replaces."""
+    folder = Path(FILE_SERVER_PATH)
+    if not folder.is_dir():
+        raise FileNotFoundError(f"Central folder is unavailable: {FILE_SERVER_PATH}")
+    target = folder / filename
+    if target.exists():
+        history_folder = folder / CENTRAL_HISTORY_DIRNAME
+        history_folder.mkdir(exist_ok=True)
+        stamp = datetime.now(ZoneInfo(APP_TIMEZONE)).strftime("%Y%m%d-%H%M%S")
+        shutil.copy2(target, history_folder / f"{stamp}_{filename}")
+        prune_central_history(history_folder)
+
+    file_descriptor, temporary_name = tempfile.mkstemp(prefix=".upload-", suffix=".tmp", dir=folder)
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(file_descriptor, "wb") as temporary_file:
+            temporary_file.write(file_data)
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return target
+
+
+async def run_forced_sync_when_free(attempts: int = 60) -> dict[str, Any]:
+    """Import right away; if a scheduled sync is running, wait for it instead of failing."""
+    for attempt in range(attempts):
+        try:
+            return await run_file_server_sync(force=True)
+        except SyncBusyError:
+            if attempt == attempts - 1:
+                raise
+            await asyncio.sleep(0.5)
+    raise SyncBusyError("A File Server sync is already running")
+
+
+@app.post("/file-server/upload", dependencies=[Depends(require_edit_access)])
+async def upload_to_central_folder(request: Request, file: UploadFile = File(...)) -> dict[str, Any]:
+    if not FILE_SERVER_SYNC_ENABLED:
+        raise HTTPException(status_code=409, detail="Central folder sync is disabled (FILE_SERVER_SYNC_ENABLED=false)")
+    if FILE_SERVER_MIRROR_URL:
+        raise HTTPException(
+            status_code=409,
+            detail="Central folder upload needs the folder mounted directly; clear FILE_SERVER_MIRROR_URL",
+        )
+    filename = sanitize_central_filename(file.filename)
+    file_data = await file.read()
+    await asyncio.to_thread(validate_xlsx_bytes, file_data)
+    try:
+        await asyncio.to_thread(store_central_folder_file, filename, file_data)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail=f"Could not save the file to the central folder: {exc}") from exc
+
+    record_audit_event(
+        "CENTRAL_FILE_UPLOADED",
+        request=request,
+        actor="edit-mode",
+        details={"filename": filename, "size": len(file_data)},
+    )
+    try:
+        result = await run_forced_sync_when_free()
+    except SQLAlchemyError as exc:
+        raise require_database_error(exc) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"{filename} was saved to the central folder, but the import failed: {exc}",
+        ) from exc
+    return {"status": "success", "data": {**result, "uploaded_filename": filename, "size": len(file_data)}}
 
 
 @app.get("/uploads/excel")
@@ -1038,7 +1203,7 @@ def read_excel_cells(upload_id: str, payload: ExcelCellBatchRequest) -> dict[str
     return {"status": "success", "filename": filename, "sheet": payload.sheet, "data": result}
 
 
-@app.post("/upload/excel")
+@app.post("/upload/excel", dependencies=[Depends(require_edit_access)])
 async def upload_excel(file: UploadFile = File(...), category: str = Form("inbound")) -> dict[str, Any]:
     if not file.filename or not file.filename.lower().endswith(".xlsx"):
         raise HTTPException(status_code=400, detail="Only .xlsx files are supported")
@@ -1103,7 +1268,7 @@ async def upload_excel(file: UploadFile = File(...), category: str = Form("inbou
     }
 
 
-@app.put("/uploads/excel/{upload_id}")
+@app.put("/uploads/excel/{upload_id}", dependencies=[Depends(require_edit_access)])
 async def replace_excel_upload(upload_id: str, file: UploadFile = File(...)) -> dict[str, Any]:
     if upload_id == (read_setting(SETTING_KEY_FILE_SERVER_SYNC) or {}).get("upload_id"):
         raise HTTPException(status_code=409, detail="The managed File Server upload cannot be replaced manually")
@@ -1162,7 +1327,7 @@ async def replace_excel_upload(upload_id: str, file: UploadFile = File(...)) -> 
     }
 
 
-@app.delete("/uploads/excel/{upload_id}")
+@app.delete("/uploads/excel/{upload_id}", dependencies=[Depends(require_edit_access)])
 def delete_excel_upload(upload_id: str) -> dict[str, str]:
     if upload_id == (read_setting(SETTING_KEY_FILE_SERVER_SYNC) or {}).get("upload_id"):
         raise HTTPException(status_code=409, detail="The managed File Server upload cannot be deleted")
@@ -1182,26 +1347,50 @@ def delete_excel_upload(upload_id: str) -> dict[str, str]:
     return {"status": "success", "message": "Excel upload deleted"}
 
 
-@app.post("/auth/login")
-def login(payload: LoginRequest) -> dict[str, str]:
-    if not payload.username.strip() or not payload.password.strip():
-        raise HTTPException(status_code=400, detail="Username and password are required")
-
-    return {
-        "status": "success",
-        "access_token": "dev-token",
-        "token_type": "bearer",
-    }
-
-
 @app.post("/auth/edit-pin")
-def verify_edit_pin(payload: EditPinRequest, request: Request) -> dict[str, str]:
-    if payload.pin == EDIT_MODE_PIN:
-        record_audit_event("PIN_LOGIN_SUCCESS", request=request, actor="edit-mode")
-        return {"status": "success"}
+def verify_edit_pin(payload: EditPinRequest, request: Request) -> dict[str, Any]:
+    ip_address = client_ip(request) or "unknown"
+    now = monotonic()
+    with auth_lock:
+        locked_until = pin_lockouts.get(ip_address, 0.0)
+    if locked_until > now:
+        retry_seconds = int(locked_until - now) + 1
+        record_audit_event("PIN_LOGIN_BLOCKED", request=request, actor="edit-mode")
+        raise HTTPException(
+            status_code=429,
+            detail=f"Too many incorrect PIN attempts. Try again in {math.ceil(retry_seconds / 60)} minutes",
+            headers={"Retry-After": str(retry_seconds)},
+        )
 
+    if hmac.compare_digest(payload.pin.encode(), EDIT_MODE_PIN.encode()):
+        with auth_lock:
+            pin_failures.pop(ip_address, None)
+        record_audit_event("PIN_LOGIN_SUCCESS", request=request, actor="edit-mode")
+        return {
+            "status": "success",
+            "access_token": issue_edit_token(),
+            "token_type": "bearer",
+            "expires_in": EDIT_TOKEN_TTL_SECONDS,
+        }
+
+    with auth_lock:
+        attempts = [moment for moment in pin_failures.get(ip_address, []) if now - moment < PIN_FAILURE_WINDOW_SECONDS]
+        attempts.append(now)
+        if len(attempts) >= PIN_MAX_FAILURES:
+            pin_lockouts[ip_address] = now + PIN_LOCKOUT_SECONDS
+            pin_failures.pop(ip_address, None)
+        else:
+            pin_failures[ip_address] = attempts
     record_audit_event("PIN_LOGIN_FAILED", request=request, actor="edit-mode")
     raise HTTPException(status_code=401, detail="Incorrect PIN")
+
+
+@app.post("/auth/logout")
+def logout(authorization: str | None = Header(default=None)) -> dict[str, str]:
+    token = bearer_token(authorization)
+    with auth_lock:
+        edit_tokens.pop(token, None)
+    return {"status": "success"}
 
 
 @app.get("/settings/dashboard")
@@ -1209,7 +1398,7 @@ def get_settings() -> dict[str, Any]:
     return {"status": "success", "data": load_dashboard_settings().model_dump()}
 
 
-@app.put("/settings/dashboard")
+@app.put("/settings/dashboard", dependencies=[Depends(require_edit_access)])
 def update_settings(settings: DashboardSettings) -> dict[str, Any]:
     global dashboard_settings
     dashboard_settings = settings
@@ -1221,7 +1410,7 @@ def get_dashboard_widgets() -> dict[str, Any]:
     return {"status": "success", "data": load_widget_layout()}
 
 
-@app.put("/dashboard/widgets")
+@app.put("/dashboard/widgets", dependencies=[Depends(require_edit_access)])
 def update_dashboard_widgets(layout: DashboardWidgetLayout) -> dict[str, Any]:
     return {"status": "success", "data": save_widget_layout(layout)}
 
@@ -1259,7 +1448,7 @@ async def workspace_events(request: Request) -> StreamingResponse:
     )
 
 
-@app.put("/workspace/layout")
+@app.put("/workspace/layout", dependencies=[Depends(require_edit_access)])
 async def update_workspace_layout(layout: WorkspaceLayout, request: Request) -> dict[str, Any]:
     previous_layout = load_workspace_layout()
     previous_widgets = workspace_widget_index(previous_layout)
@@ -1296,7 +1485,7 @@ async def update_workspace_layout(layout: WorkspaceLayout, request: Request) -> 
     return {"status": "success", "data": saved_layout}
 
 
-@app.put("/workspace/excel-sheet")
+@app.put("/workspace/excel-sheet", dependencies=[Depends(require_edit_access)])
 def update_workspace_excel_sheet(payload: WorkspaceExcelSheetRequest) -> dict[str, Any]:
     sheet_name = payload.sheet
     if not sheet_name.strip():
