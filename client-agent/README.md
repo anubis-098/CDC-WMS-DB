@@ -59,7 +59,9 @@ AGENT_ALLOWED_IPS=<IP เครื่อง Client>
      Import-Certificate -FilePath .\server-root.crt -CertStoreLocation Cert:\LocalMachine\Root
      ```
    - ทดสอบด้วยการเปิด `https://10.84.185.1:8085` ใน Edge ต้องไม่มีคำเตือนเรื่องใบรับรอง
-1. คัดลอก `CJWmsAgent.exe` ไปไว้ที่ `C:\CJWMSAgent\` แล้วเปิดโปรแกรม หน้าตั้งค่าจะขึ้นมาเองในครั้งแรก
+1. คัดลอก**ทั้งโฟลเดอร์ `dist\`** จากเครื่องที่ build ไปไว้ที่ `C:\CJWMSAgent\` (`build.ps1` ใส่ไฟล์ที่ต้องใช้ไว้ให้ครบแล้ว: `CJWmsAgent.exe`, `CJWmsAgent-signing.cer`, `trust-signing-cert.ps1`, `install-trust-cert.bat`, `install-startup-task.bat`)
+   - ดับเบิลคลิก **`install-trust-cert.bat`** แล้วกด Yes ที่หน้าต่างขอสิทธิ์ Administrator เครื่องจะเชื่อถือลายเซ็นของโปรแกรม (ถอนด้วย `install-trust-cert.bat remove`)
+   - เปิด `CJWmsAgent.exe` หน้าตั้งค่าจะขึ้นมาเองในครั้งแรก
 2. กรอกค่าในหน้าตั้งค่า:
    - **Server address**: เช่น `https://10.84.185.1:8085` (เปลี่ยนเป็น IP หรือ port อื่นได้ทุกเมื่อ)
    - **Excel folder**: กด Browse เลือกโฟลเดอร์ที่เก็บ Excel
@@ -68,15 +70,18 @@ AGENT_ALLOWED_IPS=<IP เครื่อง Client>
 3. กด **Test connection** ต้องขึ้น `OK: server reached and agent key accepted.` ถ้าขึ้นว่า Windows ไม่เชื่อถือใบรับรอง ให้กลับไปทำข้อ 0
 4. กด **Save**
 
-### ให้โปรแกรมเริ่มทำงานเอง (admin ตั้งผ่าน Task Scheduler)
-โปรแกรมไม่ได้ตั้งค่าให้ตัวเองเริ่มทำงานพร้อม Windows แล้ว ให้ admin เลือกตั้งแบบใดแบบหนึ่ง ด้วย**บัญชีเดียวกับที่ใช้ตั้งค่า** (key ผูกกับบัญชีนั้น):
+### ให้โปรแกรมเริ่มทำงานเอง (Task Scheduler)
+โปรแกรมไม่ได้ตั้งค่าให้ตัวเองเริ่มทำงานพร้อม Windows ใช้ Task Scheduler แทน
 
+**แบบ A (แนะนำ): เปิดไอคอนใน tray ทุกครั้งที่ผู้ใช้ sign in**
+- sign in ด้วย**บัญชีเดียวกับที่กรอกค่าในหน้าตั้งค่า** (key ผูกกับบัญชีนั้น) แล้วดับเบิลคลิก **`install-startup-task.bat`**
+- กด Yes ที่หน้าต่างขอสิทธิ์ Administrator แล้วตรวจชื่อบัญชีที่ขึ้น กด `Y`
+- ถ้ากรอกรหัส admin ของบัญชีอื่นตอนขอสิทธิ์ งานก็ยังผูกกับบัญชีที่ดับเบิลคลิก ไม่ใช่บัญชี admin
+- งานไม่มีเวลาหมด (ค่าปกติของ Task Scheduler จะหยุดโปรแกรมหลัง 72 ชั่วโมง) และทำงานแม้ใช้แบตเตอรี่
+- ลบงานด้วย `install-startup-task.bat remove`
+
+**แบบ B: ส่งทุก 30 นาทีแม้ไม่มีใคร sign in** (ไม่มีไอคอน ระบบจะถามรหัสผ่านของบัญชี) ใช้ PowerShell แบบ Administrator:
 ```powershell
-# แบบ A: เปิดไอคอนใน tray ทุกครั้งที่บัญชีนี้ sign in
-schtasks /Create /F /TN "CJ WMS Excel Agent (tray)" /SC ONLOGON /RU "$env:USERDOMAIN\$env:USERNAME" /IT `
-  /TR "\"C:\CJWMSAgent\CJWmsAgent.exe\""
-
-# แบบ B: ส่งทุก 30 นาทีแม้ไม่มีใคร sign in (ไม่มีไอคอน ระบบจะถามรหัสผ่านของบัญชี)
 schtasks /Create /F /TN "CJ WMS Excel Agent" /SC MINUTE /MO 30 /RU "$env:USERDOMAIN\$env:USERNAME" /RP * `
   /TR "\"C:\CJWMSAgent\CJWmsAgent.exe\" --once"
 ```

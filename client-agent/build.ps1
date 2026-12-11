@@ -43,3 +43,11 @@ if ($cert) {
     }
 }
 Write-Output "Built $output"
+
+# Everything the client PC needs, in one folder to copy to C:\CJWMSAgent\.
+$dist = Split-Path $output
+foreach ($name in "trust-signing-cert.ps1", "install-trust-cert.bat", "install-startup-task.bat", "CJWmsAgent-signing.cer") {
+    $source = Join-Path $PSScriptRoot $name
+    if (Test-Path $source) { Copy-Item $source $dist -Force }
+}
+Write-Output "Copy the whole folder $dist to C:\CJWMSAgent\ on the client PC."
