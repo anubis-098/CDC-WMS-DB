@@ -5,6 +5,14 @@ import { BoxWorkspaceEditor } from "../components/workspace/BoxWorkspaceEditor";
 import { apiErrorDetail, deleteExcelUpload, EDIT_ACCESS_EXPIRED_EVENT, fetchExcelSheets, fetchExcelUploads, fetchFileServerSyncStatus, fetchWorkspaceLayout, getEditToken, lockEditAccess, replaceExcelUpload, switchWorkspaceUploadSheet, syncFileServerNow, uploadExcel, uploadToCentralFolder, verifyEditPin } from "../services/api";
 import type { ExcelUploadRecord, FileServerSyncStatus } from "../services/api";
 
+const AGENT_STALE_MINUTES = 70;
+
+function minutesSince(serverTime: string | null | undefined) {
+  if (!serverTime) return null;
+  const time = new Date(serverTime.replace(" ", "T")).getTime();
+  return Number.isNaN(time) ? null : (Date.now() - time) / 60000;
+}
+
 function formatDateTime(date: Date) {
   const hours = date.getHours().toString().padStart(2, "0");
   const minutes = date.getMinutes().toString().padStart(2, "0");
@@ -522,6 +530,26 @@ export function TvDashboardPage() {
                     <span className="text-slate-400">Interval</span>
                     <span className="text-cj-navy">{Math.round((fileServerStatus?.interval_seconds ?? 1800) / 60)} minutes</span>
                   </div>
+                  {fileServerStatus?.agent ? (() => {
+                    const agent = fileServerStatus.agent;
+                    const silentMinutes = minutesSince(agent.last_seen_at);
+                    const isStale = silentMinutes !== null && silentMinutes > AGENT_STALE_MINUTES;
+                    const isProblem = isStale || agent.status === "error";
+                    return (
+                      <div className={`mt-2 grid grid-cols-[72px_minmax(0,1fr)] gap-x-2 gap-y-1 rounded border p-2 text-[10px] font-bold ${isProblem ? "border-red-200 bg-red-50" : "border-slate-200 bg-slate-50"}`}>
+                        <span className="text-slate-400">Agent</span>
+                        <span className={`truncate ${isProblem ? "text-red-600" : "text-emerald-600"}`} title={agent.message}>
+                          {isStale ? `No contact for ${Math.round(silentMinutes ?? 0)} minutes` : agent.status === "error" ? agent.message : `OK (${agent.status})`}
+                        </span>
+                        <span className="text-slate-400">Computer</span>
+                        <span className="truncate text-cj-navy">{agent.hostname ?? "-"}{agent.ip_address ? ` | ${agent.ip_address}` : ""}</span>
+                        <span className="text-slate-400">Last contact</span>
+                        <span className="text-cj-navy">{agent.last_seen_at ?? "-"}</span>
+                        <span className="text-slate-400">Last upload</span>
+                        <span className="text-cj-navy">{agent.last_upload_at ?? "-"}</span>
+                      </div>
+                    );
+                  })() : null}
                 </section>
 
                 <section className="border-t border-slate-100 px-4 py-3">

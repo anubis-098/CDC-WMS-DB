@@ -39,6 +39,10 @@ smd-cache/*
 !smd-cache/.gitkeep
 *_backup.sql
 
+# Client agent build output and signing certificate
+client-agent/dist/
+client-agent/*.cer
+
 # Local Excel data files
 *.xlsx
 *.xls

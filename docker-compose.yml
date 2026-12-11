@@ -40,6 +40,8 @@ services:
       FILE_SERVER_HISTORY_KEEP: ${FILE_SERVER_HISTORY_KEEP:-30}
       EDIT_MODE_PIN: ${EDIT_MODE_PIN:-4444}
       EDIT_TOKEN_TTL_SECONDS: ${EDIT_TOKEN_TTL_SECONDS:-28800}
+      AGENT_API_KEY: ${AGENT_API_KEY:-}
+      AGENT_ALLOWED_IPS: ${AGENT_ALLOWED_IPS:-}
     ports:
       - "8000:8000"
     volumes:
@@ -55,7 +57,8 @@ services:
       context: ./frontend
     restart: unless-stopped
     ports:
-      - "3000:80"
+      # Web port users open, e.g. FRONTEND_PORT=8085 on the HDC Docker host.
+      - "${FRONTEND_PORT:-3000}:80"
     depends_on:
       - backend
 

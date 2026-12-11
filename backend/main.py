@@ -57,6 +57,10 @@ PIN_FAILURE_WINDOW_SECONDS = 15 * 60
 PIN_LOCKOUT_SECONDS = 15 * 60
 CENTRAL_HISTORY_DIRNAME = "_history"
 CENTRAL_HISTORY_KEEP = max(1, int(os.getenv("FILE_SERVER_HISTORY_KEEP", "30")))
+# A separate key lets the Excel agent on the user side upload files, and nothing else.
+AGENT_API_KEY = os.getenv("AGENT_API_KEY", "").strip()
+AGENT_ALLOWED_IPS = {ip.strip() for ip in os.getenv("AGENT_ALLOWED_IPS", "").split(",") if ip.strip()}
+AGENT_MIN_KEY_LENGTH = 24
 edit_tokens: dict[str, float] = {}
 pin_failures: dict[str, list[float]] = {}
 pin_lockouts: dict[str, float] = {}
@@ -401,6 +405,7 @@ SETTING_KEY_DASHBOARD = "dashboard_settings"
 SETTING_KEY_WIDGETS = "dashboard_widgets"
 SETTING_KEY_WORKSPACE = "workspace_layout"
 SETTING_KEY_FILE_SERVER_SYNC = "file_server_excel_sync"
+SETTING_KEY_AGENT = "excel_agent_status"
 
 
 def build_database_url() -> str:
@@ -514,6 +519,33 @@ def require_edit_access(authorization: str | None = Header(default=None)) -> Non
         if expiry is None or expiry <= monotonic():
             edit_tokens.pop(token, None)
             raise HTTPException(status_code=401, detail="Edit session expired; enter the PIN again")
+
+
+def agent_key_is_valid(agent_key: str | None, request: Request) -> bool:
+    if len(AGENT_API_KEY) < AGENT_MIN_KEY_LENGTH or not agent_key:
+        return False
+    if not hmac.compare_digest(agent_key.encode(), AGENT_API_KEY.encode()):
+        return False
+    return not AGENT_ALLOWED_IPS or client_ip(request) in AGENT_ALLOWED_IPS
+
+
+def require_agent_access(request: Request, x_agent_key: str | None = Header(default=None)) -> None:
+    if not agent_key_is_valid(x_agent_key, request):
+        record_audit_event("AGENT_AUTH_FAILED", request=request, actor="excel-agent")
+        raise HTTPException(status_code=401, detail="Invalid agent key or address")
+
+
+def require_upload_access(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    x_agent_key: str | None = Header(default=None),
+) -> str:
+    """Uploads come from a person with the Edit PIN, or from the Excel agent with its key."""
+    if x_agent_key is not None:
+        require_agent_access(request, x_agent_key)
+        return "excel-agent"
+    require_edit_access(authorization)
+    return "edit-mode"
 
 
 def now_string() -> str:
@@ -926,7 +958,39 @@ async def file_server_sync_loop() -> None:
 
 @app.get("/file-server/status")
 def get_file_server_sync_status() -> dict[str, Any]:
-    return {"status": "success", "data": dict(file_server_sync_status)}
+    data = dict(file_server_sync_status)
+    try:
+        data["agent"] = read_setting(SETTING_KEY_AGENT)
+    except SQLAlchemyError:
+        data["agent"] = None
+    return {"status": "success", "data": data}
+
+
+class AgentHeartbeat(BaseModel):
+    status: str = Field(max_length=20)
+    message: str = Field(default="", max_length=500)
+    filename: str | None = Field(default=None, max_length=255)
+    hostname: str | None = Field(default=None, max_length=100)
+    uploaded: bool = False
+
+
+@app.post("/file-server/agent-heartbeat", dependencies=[Depends(require_agent_access)])
+def agent_heartbeat(payload: AgentHeartbeat, request: Request) -> dict[str, str]:
+    """The agent reports every run, so the dashboard can show when it was last heard from."""
+    previous = read_setting(SETTING_KEY_AGENT) or {}
+    seen_at = now_string()
+    write_setting(SETTING_KEY_AGENT, {
+        "last_seen_at": seen_at,
+        "last_upload_at": seen_at if payload.uploaded else previous.get("last_upload_at"),
+        "status": payload.status,
+        "message": payload.message,
+        "filename": payload.filename or previous.get("filename"),
+        "hostname": payload.hostname,
+        "ip_address": client_ip(request),
+    })
+    if payload.status == "error":
+        record_audit_event("AGENT_ERROR", request=request, actor="excel-agent", details=payload.model_dump())
+    return {"status": "success"}
 
 
 @app.post("/file-server/sync", dependencies=[Depends(require_edit_access)])
@@ -1018,8 +1082,13 @@ async def run_forced_sync_when_free(attempts: int = 60) -> dict[str, Any]:
     raise SyncBusyError("A File Server sync is already running")
 
 
-@app.post("/file-server/upload", dependencies=[Depends(require_edit_access)])
-async def upload_to_central_folder(request: Request, file: UploadFile = File(...)) -> dict[str, Any]:
+@app.post("/file-server/upload")
+async def upload_to_central_folder(
+    request: Request,
+    file: UploadFile = File(...),
+    filename: str | None = Form(None),
+    actor: str = Depends(require_upload_access),
+) -> dict[str, Any]:
     if not FILE_SERVER_SYNC_ENABLED:
         raise HTTPException(status_code=409, detail="Central folder sync is disabled (FILE_SERVER_SYNC_ENABLED=false)")
     if FILE_SERVER_MIRROR_URL:
@@ -1027,7 +1096,8 @@ async def upload_to_central_folder(request: Request, file: UploadFile = File(...
             status_code=409,
             detail="Central folder upload needs the folder mounted directly; clear FILE_SERVER_MIRROR_URL",
         )
-    filename = sanitize_central_filename(file.filename)
+    # The agent sends the real (possibly Thai) name as a UTF-8 field; browsers put it on the file part.
+    filename = sanitize_central_filename(filename or file.filename)
     file_data = await file.read()
     await asyncio.to_thread(validate_xlsx_bytes, file_data)
     try:
@@ -1040,7 +1110,7 @@ async def upload_to_central_folder(request: Request, file: UploadFile = File(...
     record_audit_event(
         "CENTRAL_FILE_UPLOADED",
         request=request,
-        actor="edit-mode",
+        actor=actor,
         details={"filename": filename, "size": len(file_data)},
     )
     try:

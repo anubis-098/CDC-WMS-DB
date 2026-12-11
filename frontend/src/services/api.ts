@@ -65,6 +65,17 @@ export type FileServerSyncStatus = {
   latest_filename: string | null;
   upload_id: string | null;
   message: string;
+  agent?: ExcelAgentStatus | null;
+};
+
+export type ExcelAgentStatus = {
+  last_seen_at: string | null;
+  last_upload_at: string | null;
+  status: "uploaded" | "unchanged" | "waiting" | "error" | string;
+  message: string;
+  filename: string | null;
+  hostname: string | null;
+  ip_address: string | null;
 };
 
 export async function fetchDashboard() {

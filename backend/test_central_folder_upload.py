@@ -114,6 +114,44 @@ class EditAccessTests(TestCase):
             self.assertEqual(response.status_code, 200, response.text)
             self.assertEqual(sync.await_count, 2)
 
+    def test_agent_key_uploads_but_cannot_change_layout(self):
+        key = "k" * 40
+        with TemporaryDirectory() as folder, \
+                patch.multiple(backend, FILE_SERVER_SYNC_ENABLED=True, FILE_SERVER_PATH=folder, FILE_SERVER_MIRROR_URL="",
+                               AGENT_API_KEY=key, AGENT_ALLOWED_IPS={"10.1.1.5"}), \
+                patch.object(backend, "run_file_server_sync", new_callable=AsyncMock) as sync:
+            sync.return_value = {"changed": True, "upload_id": "managed", "filename": "a.xlsx"}
+            good = {"X-Agent-Key": key, "X-Real-IP": "10.1.1.5"}
+            response = self.client.post("/file-server/upload", headers=good, files={"file": ("a.xlsx", make_workbook(), XLSX)})
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(self.audit.call_args_list[-1].kwargs["actor"], "excel-agent")
+
+            other_ip = {"X-Agent-Key": key, "X-Real-IP": "10.1.1.6"}
+            wrong_key = {"X-Agent-Key": "x" * 40, "X-Real-IP": "10.1.1.5"}
+            for headers in (other_ip, wrong_key):
+                response = self.client.post("/file-server/upload", headers=headers, files={"file": ("a.xlsx", make_workbook(), XLSX)})
+                self.assertEqual(response.status_code, 401)
+            self.assertEqual(self.client.put("/workspace/layout", headers=good, json={}).status_code, 401)
+
+    def test_short_agent_key_is_never_accepted(self):
+        with patch.multiple(backend, AGENT_API_KEY="short", AGENT_ALLOWED_IPS=set()):
+            response = self.client.post("/file-server/agent-heartbeat", headers={"X-Agent-Key": "short"}, json={"status": "ok"})
+        self.assertEqual(response.status_code, 401)
+
+    def test_heartbeat_records_last_contact(self):
+        key = "k" * 40
+        with patch.multiple(backend, AGENT_API_KEY=key, AGENT_ALLOWED_IPS=set()), \
+                patch.object(backend, "read_setting", return_value={"last_upload_at": "earlier", "filename": "old.xlsx"}), \
+                patch.object(backend, "write_setting") as save:
+            response = self.client.post("/file-server/agent-heartbeat", headers={"X-Agent-Key": key},
+                                        json={"status": "unchanged", "message": "no change", "hostname": "PC1"})
+            self.assertEqual(response.status_code, 200, response.text)
+            saved = save.call_args.args[1]
+            self.assertEqual(saved["status"], "unchanged")
+            self.assertEqual(saved["last_upload_at"], "earlier")
+            self.assertEqual(saved["filename"], "old.xlsx")
+            self.assertEqual(saved["hostname"], "PC1")
+
     def test_filenames_are_reduced_to_a_safe_base_name(self):
         self.assertEqual(backend.sanitize_central_filename(r"..\..\Windows\evil.xlsx"), "evil.xlsx")
         self.assertEqual(backend.sanitize_central_filename("../a:b?.XLSX"), "a_b_.xlsx")

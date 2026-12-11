@@ -113,6 +113,10 @@ EDIT_MODE_PIN=<your 4-digit PIN>
 
 `FILE_SERVER_HOST_PATH` mounts the central folder into the backend directly, so `scripts/smd-mirror-service.py` is no longer needed; stop it and leave `FILE_SERVER_MIRROR_URL` empty (uploads are refused while it is set). Every change (upload, replace, delete, sync, layout save, sheet switch, settings) now requires the PIN token; reading data for the TV stays open.
 
+### Automatic upload from a user PC
+
+To send the newest Excel every 30 minutes without anyone uploading by hand, install `CJWmsAgent.exe` from `client-agent/` on a PC that stays on. It uses the same URL as the dashboard, so no new firewall port is needed. Build, signing and setup steps (Thai) are in `client-agent/README.md`.
+
 ## Automatic Excel sync from SMD File Server
 
 The Backend can keep one managed Excel upload synchronized with the newest `.xlsx` file in a directory. Widgets keep using the same upload ID when the source file changes.
