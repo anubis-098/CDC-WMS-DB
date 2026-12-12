@@ -1,4 +1,4 @@
-import { FileSpreadsheet, FolderUp, KeyRound, LoaderCircle, Lock, LockOpen, Moon, Pencil, Plus, RefreshCw, Save, Settings, Sun, Trash2, X } from "lucide-react";
+import { FileSpreadsheet, FolderUp, History, KeyRound, LoaderCircle, Lock, LockOpen, Moon, Pencil, Plus, RefreshCw, Save, Settings, Sun, Trash2, X } from "lucide-react";
 import { ChangeEvent, DragEvent, useEffect, useRef, useState } from "react";
 
 import { BoxWorkspaceEditor } from "../components/workspace/BoxWorkspaceEditor";
@@ -24,6 +24,23 @@ function formatDateTime(date: Date) {
     year: date.getFullYear(),
     hours,
     minutes,
+  };
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// Data older than this is shown in amber so a stalled upload is noticed on the TV.
+const STALE_DATA_MINUTES = 180;
+
+/** "2026-12-12 09:05:01" (server time) -> { text: "12 Dec 09:05", minutesAgo } */
+function describeDataTime(value: string | null | undefined, now: Date) {
+  const match = value?.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+  if (!match) return null;
+  const [, year, month, day, hour, minute] = match;
+  const time = new Date(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute));
+  const sameDay = time.toDateString() === now.toDateString();
+  return {
+    text: sameDay ? `${hour}:${minute}` : `${Number(day)} ${MONTHS[Number(month) - 1]} ${hour}:${minute}`,
+    minutesAgo: Math.max(0, Math.round((now.getTime() - time.getTime()) / 60000)),
   };
 }
 
@@ -150,6 +167,25 @@ export function TvDashboardPage() {
     window.localStorage.setItem("cj-wms-theme", theme);
     return () => document.documentElement.classList.remove("dark");
   }, [theme]);
+
+  // Keep the "last update" badge current: on load, whenever a new workbook arrives, and every 5 minutes.
+  useEffect(() => {
+    let active = true;
+    const refresh = () => {
+      fetchFileServerSyncStatus()
+        .then((status) => { if (active) setFileServerStatus(status); })
+        .catch(() => undefined);
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 5 * 60 * 1000);
+    // The server has just finished syncing when it announces the new workbook.
+    window.addEventListener("excel-upload-replaced", refresh);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("excel-upload-replaced", refresh);
+    };
+  }, []);
 
   useEffect(() => {
     if (!isSettingsOpen) return;
@@ -327,6 +363,10 @@ export function TvDashboardPage() {
     return bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }
 
+  // Time the newest workbook was written to the central folder (agent or web upload); a manual reload does not change it.
+  const dataTime = describeDataTime(fileServerStatus?.source_modified_at ?? fileServerStatus?.data_updated_at, now);
+  const isDataStale = Boolean(dataTime && dataTime.minutesAgo > STALE_DATA_MINUTES);
+
   return (
     <main className={`tv-dashboard h-screen bg-screen-bg ${isEditMode ? "overflow-y-auto" : "overflow-hidden"} ${theme === "dark" ? "theme-dark" : "theme-light"}`} aria-label="Workspace">
       <header className="cj-brand-header sticky top-0 z-50 flex h-20 shrink-0 items-center border-b border-slate-200 bg-white px-8 shadow-sm">
@@ -350,6 +390,24 @@ export function TvDashboardPage() {
           </div>
         </div>
         <div className="ml-auto flex items-center gap-2">
+          {dataTime ? (
+            // Sits left of the Pages button, which the workspace editor places at right 7.5rem.
+            <div
+              className={`mr-[2.75rem] flex h-9 items-center gap-2 rounded-md border px-2.5 ${isDataStale ? "border-amber-300 bg-amber-50 text-amber-700" : "border-slate-200 bg-white text-slate-600"}`}
+              title={[
+                `File: ${fileServerStatus?.data_filename ?? "-"}`,
+                `File updated: ${fileServerStatus?.source_modified_at ?? "-"}`,
+                `Loaded into dashboard: ${fileServerStatus?.data_updated_at ?? "-"}`,
+                `Last checked: ${fileServerStatus?.last_checked_at ?? "-"}`,
+              ].join("\n")}
+            >
+              <History className="h-4 w-4 shrink-0" />
+              <div className="flex flex-col leading-none">
+                <span className={`text-[9px] font-black uppercase tracking-wider ${isDataStale ? "text-amber-600" : "text-slate-400"}`}>Updated</span>
+                <span className={`mt-0.5 text-sm font-black tabular-nums ${isDataStale ? "text-amber-700" : "text-cj-navy"}`}>{dataTime.text}</span>
+              </div>
+            </div>
+          ) : null}
           <div ref={settingsRef} className="relative">
             <button
               aria-label="Settings"

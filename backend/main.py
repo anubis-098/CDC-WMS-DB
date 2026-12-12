@@ -968,8 +968,18 @@ def get_file_server_sync_status() -> dict[str, Any]:
     data = dict(file_server_sync_status)
     try:
         data["agent"] = read_setting(SETTING_KEY_AGENT)
+        sync_state = read_setting(SETTING_KEY_FILE_SERVER_SYNC) or {}
     except SQLAlchemyError:
         data["agent"] = None
+        sync_state = {}
+    # When the dashboard last took in new workbook data (kept across restarts) and the file it came from.
+    data["data_updated_at"] = data.get("last_synced_at") or sync_state.get("synced_at")
+    data["data_filename"] = sync_state.get("filename") or data.get("latest_filename")
+    source_mtime_ns = sync_state.get("source_mtime_ns")
+    data["source_modified_at"] = (
+        datetime.fromtimestamp(source_mtime_ns / 1_000_000_000, ZoneInfo(APP_TIMEZONE)).strftime("%Y-%m-%d %H:%M:%S")
+        if isinstance(source_mtime_ns, (int, float)) else None
+    )
     return {"status": "success", "data": data}
 
 

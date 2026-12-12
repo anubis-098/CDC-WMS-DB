@@ -66,6 +66,11 @@ export type FileServerSyncStatus = {
   upload_id: string | null;
   message: string;
   agent?: ExcelAgentStatus | null;
+  /** When the dashboard last took in new workbook data ("YYYY-MM-DD HH:MM:SS", server time zone). */
+  data_updated_at?: string | null;
+  data_filename?: string | null;
+  /** Modified time of that workbook file. */
+  source_modified_at?: string | null;
 };
 
 export type ExcelAgentStatus = {
