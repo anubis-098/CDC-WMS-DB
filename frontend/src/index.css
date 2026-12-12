@@ -14,9 +14,6 @@
 }
 
 :root {
-  --chart-surface: #ffffff;
-  --column-label-border: #ffffff;
-  --column-label-text: #ffffff;
   font-size: calc(16px * var(--wms-display-scale, 1));
   color: #122033;
   background: #f3f6f9;
@@ -200,9 +197,6 @@ select {
 }
 
 .theme-dark {
-  --chart-surface: #14222e;
-  --column-label-border: #ffffff;
-  --column-label-text: #14222e;
   background: #0b151e !important;
   color: #dce6f0;
   color-scheme: dark;
@@ -288,88 +282,8 @@ select {
   color: #d7e1eb !important;
 }
 
-.theme-dark .apexcharts-text,
-.theme-dark .apexcharts-legend-text,
-.theme-dark .apexcharts-xaxis-label,
-.theme-dark .apexcharts-yaxis-label {
-  fill: #c7d3df !important;
-  color: #c7d3df !important;
-}
-
-.theme-dark .apexcharts-gridline,
-.theme-dark .apexcharts-xaxis line,
-.theme-dark .apexcharts-yaxis line {
-  stroke: #304153 !important;
-}
-
-.theme-dark .apexcharts-tooltip,
-.theme-dark .apexcharts-xaxistooltip {
-  border-color: #33475a !important;
-  background: #151f2b !important;
-  color: #e7eef6 !important;
-}
-
-.theme-dark .apexcharts-tooltip-title {
-  border-color: #33475a !important;
-  background: #1b2734 !important;
-}
-
-.workspace-chart,
-.workspace-chart .apexcharts-canvas {
+.workspace-chart {
   overflow: visible !important;
-}
-
-@keyframes apex-chart-enter {
-  0% {
-    opacity: 0;
-  }
-  45% {
-    opacity: 0.72;
-  }
-  100% {
-    opacity: 1;
-  }
-}
-
-.workspace-chart .apexcharts-canvas {
-  animation: apex-chart-enter 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: opacity;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .workspace-chart .apexcharts-canvas {
-    animation: none;
-  }
-}
-
-.workspace-chart .apexcharts-tooltip,
-.workspace-chart .apexcharts-xaxistooltip,
-.workspace-chart .apexcharts-yaxistooltip {
-  z-index: 200 !important;
-}
-
-[data-workspace-widget] .workspace-chart .apexcharts-text,
-[data-workspace-widget] .workspace-chart .apexcharts-legend-text,
-[data-workspace-widget] .workspace-chart .apexcharts-data-label,
-[data-workspace-widget] .workspace-chart .apexcharts-xaxis-label,
-[data-workspace-widget] .workspace-chart .apexcharts-yaxis-label {
-  font-size: calc(var(--widget-chart-font-size, 10px) * var(--wms-display-scale, 1)) !important;
-}
-
-.pie-value-callout-chart .apexcharts-data-labels text {
-  fill: #334155 !important;
-  paint-order: stroke;
-  stroke: rgba(255, 255, 255, 0.9);
-  stroke-width: 2px;
-}
-
-.theme-dark .pie-value-callout-chart .apexcharts-data-labels text {
-  fill: #e7eef6 !important;
-  stroke: rgba(18, 32, 51, 0.92);
-}
-
-.theme-dark .pie-value-callout-chart [data-pie-value-callouts] {
-  stroke: #aebfd0;
 }
 
 [data-widget-toolbar] > div {
@@ -405,32 +319,6 @@ select {
   box-shadow:
     0 22px 52px rgba(0, 0, 0, 0.58),
     0 6px 18px rgba(0, 0, 0, 0.4) !important;
-}
-
-.apexcharts-pie-area,
-.apexcharts-bar-area {
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.rounded-spaced-donut-chart .apexcharts-pie-area {
-  stroke-linecap: round !important;
-  stroke-linejoin: round !important;
-}
-
-.column-rotated-chart .apexcharts-data-labels rect {
-  fill: #122033 !important;
-  rx: 999px;
-  ry: 999px;
-  stroke: var(--column-label-border) !important;
-}
-
-.column-rotated-chart .apexcharts-data-labels text {
-  fill: var(--column-label-text) !important;
-}
-
-.theme-dark .column-rotated-chart .apexcharts-data-labels rect {
-  fill: #e7eef6 !important;
 }
 
 .theme-dark .tool-tray-scroll {

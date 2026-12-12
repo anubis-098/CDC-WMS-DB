@@ -1,5 +1,5 @@
 // Small static pictures of each widget, shown when hovering a widget in the Edit tool tray.
-// Plain SVG (no ApexCharts) so dozens of them cost nothing to render.
+// Plain SVG (no chart library) so dozens of them cost nothing to render.
 import { Package, Truck, Warehouse } from "lucide-react";
 import type { ReactNode } from "react";
 

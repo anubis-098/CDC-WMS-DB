@@ -2,6 +2,7 @@ import { FileSpreadsheet, FolderUp, History, KeyRound, LoaderCircle, Lock, LockO
 import { ChangeEvent, DragEvent, useEffect, useRef, useState } from "react";
 
 import { BoxWorkspaceEditor } from "../components/workspace/BoxWorkspaceEditor";
+import { computeDisplayScale, DISPLAY_SCALE_EVENT } from "../components/workspace/displayScale";
 import { apiErrorDetail, deleteExcelUpload, EDIT_ACCESS_EXPIRED_EVENT, fetchExcelSheets, fetchExcelUploads, fetchFileServerSyncStatus, fetchWorkspaceLayout, getEditToken, lockEditAccess, replaceExcelUpload, switchWorkspaceUploadSheet, syncFileServerNow, uploadExcel, uploadToCentralFolder, verifyEditPin } from "../services/api";
 import type { ExcelUploadRecord, FileServerSyncStatus } from "../services/api";
 
@@ -148,8 +149,8 @@ export function TvDashboardPage() {
 
   useEffect(() => {
     function updateDisplayScale() {
-      const scale = Math.max(0.5, Math.min(2, window.innerWidth / 1920, window.innerHeight / 1080));
-      document.documentElement.style.setProperty("--wms-display-scale", scale.toFixed(4));
+      document.documentElement.style.setProperty("--wms-display-scale", computeDisplayScale().toFixed(4));
+      window.dispatchEvent(new Event(DISPLAY_SCALE_EVENT));
     }
 
     updateDisplayScale();
@@ -159,6 +160,7 @@ export function TvDashboardPage() {
       window.removeEventListener("resize", updateDisplayScale);
       window.visualViewport?.removeEventListener("resize", updateDisplayScale);
       document.documentElement.style.removeProperty("--wms-display-scale");
+      window.dispatchEvent(new Event(DISPLAY_SCALE_EVENT));
     };
   }, []);
 

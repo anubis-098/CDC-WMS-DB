@@ -84,18 +84,17 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { CSSProperties, KeyboardEvent as ReactKeyboardEvent, lazy, PointerEvent, ReactNode, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type ApexCharts from "apexcharts";
-import type { ApexOptions } from "apexcharts";
 
 import { fetchExcelCells, fetchExcelRange, fetchExcelSheets, fetchExcelUploads, fetchWorkspaceLayout, saveWorkspaceLayout } from "../../services/api";
 import type { ExcelUploadRecord } from "../../services/api";
+import { useDisplayScale } from "./displayScale";
 import { WidgetPreviewArt, widgetDescriptions } from "./WidgetPreview";
 import type { WorkspaceBox, WorkspaceLayout, WorkspacePage, WorkspaceWidget } from "../../types/dashboard";
 
-const ApexBarChart = lazy(() => import("./ApexBarChart"));
-const ApexPieChart = lazy(() => import("./ApexPieChart"));
-const ApexLineChart = lazy(() => import("./ApexLineChart"));
-const ApexRadarChart = lazy(() => import("./ApexRadarChart"));
+const EChartsBarChart = lazy(() => import("./EChartsBarChart"));
+const EChartsLineChart = lazy(() => import("./EChartsLineChart"));
+const EChartsPieChart = lazy(() => import("./EChartsPieChart"));
+const EChartsRadarChart = lazy(() => import("./EChartsRadarChart"));
 
 type BoxSize = "1x1" | "2x1" | "2x2" | "1x2";
 type WidgetType = "title" | "clock" | "date" | "chart" | "bar" | "bar-markers" | "stack-bar" | "stack-column" | "stack-100-bar" | "stack-100-column" | "column-rotated-labels" | "basic-line" | "line-annotations" | "radar-polygon" | "simple-pie" | "simple-donut" | "icon" | "gradient-color" | "text" | "text-query" | "excel-table";
@@ -254,14 +253,6 @@ const workspaceCellCount = workspaceColumns * workspaceRows;
 const slotsPerCellColumn = 4;
 const slotsPerCellRow = 4;
 const defaultChartColors = ["#0080c6", "#e42f44", "#ec8922", "#16a085", "#7c3aed", "#64748b", "#84cc16", "#0891b2"];
-const isTvRuntime = /SMART-TV|Tizen|SamsungBrowser/i.test(window.navigator.userAgent);
-const chartAnimations = {
-  animateGradually: { delay: isTvRuntime ? 0 : 55, enabled: !isTvRuntime },
-  dynamicAnimation: { enabled: true, speed: isTvRuntime ? 400 : 1100 },
-  easing: "easeinout" as const,
-  enabled: true,
-  speed: isTvRuntime ? 550 : 1400,
-};
 
 function FontSizeInput({
   allowAuto = false,
@@ -656,150 +647,6 @@ function roundMaximumUp(value: number) {
   return Math.ceil(value / magnitude) * magnitude;
 }
 
-function roundColumnDataLabelBackgrounds(chartContext: ApexCharts, fixedSize?: number) {
-  window.requestAnimationFrame(() => {
-    const chartRoot = (chartContext as unknown as { el?: Element }).el;
-    chartRoot?.querySelectorAll<SVGRectElement>(".apexcharts-data-labels rect").forEach((rect) => {
-      const width = Number(rect.getAttribute("width")) || 0;
-      const height = Number(rect.getAttribute("height")) || 0;
-      const x = Number(rect.getAttribute("x")) || 0;
-      const y = Number(rect.getAttribute("y")) || 0;
-      const size = fixedSize ?? Math.max(width, height);
-      if (size <= 0) return;
-      rect.setAttribute("x", String(x - (size - width) / 2));
-      rect.setAttribute("y", String(y - (size - height) / 2));
-      rect.setAttribute("width", String(size));
-      rect.setAttribute("height", String(size));
-      rect.setAttribute("rx", String(size / 2));
-      rect.setAttribute("ry", String(size / 2));
-    });
-  });
-}
-
-function drawPieValueCallouts(chartContext: ApexCharts) {
-  window.requestAnimationFrame(() => {
-    const chartRoot = (chartContext as unknown as { el?: Element }).el;
-    const svg = chartRoot?.querySelector<SVGSVGElement>("svg.apexcharts-svg");
-    const pie = svg?.querySelector<SVGGraphicsElement>(".apexcharts-pie-series");
-    if (!svg || !pie) return;
-
-    svg.querySelector("g[data-pie-value-callouts]")?.remove();
-    const labels = Array.from(svg.querySelectorAll<SVGTextElement>(".apexcharts-data-labels text"));
-    if (labels.length === 0) return;
-
-    const svgMatrix = svg.getScreenCTM();
-    if (!svgMatrix) return;
-    const inverseMatrix = svgMatrix.inverse();
-    const pieRect = pie.getBoundingClientRect();
-    const centerX = pieRect.left + pieRect.width / 2;
-    const centerY = pieRect.top + pieRect.height / 2;
-    const radius = Math.min(pieRect.width, pieRect.height) / 2;
-    const group = document.createElementNS("http://www.w3.org/2000/svg", "g");
-    group.setAttribute("data-pie-value-callouts", "true");
-    group.setAttribute("fill", "none");
-    group.setAttribute("stroke", "#64748b");
-    group.setAttribute("stroke-width", "1.25");
-
-    const toSvgPoint = (x: number, y: number) => {
-      const point = svg.createSVGPoint();
-      point.x = x;
-      point.y = y;
-      return point.matrixTransform(inverseMatrix);
-    };
-
-    labels.forEach((label) => {
-      const labelRect = label.getBoundingClientRect();
-      const labelX = labelRect.left + labelRect.width / 2;
-      const labelY = labelRect.top + labelRect.height / 2;
-      const deltaX = labelX - centerX;
-      const deltaY = labelY - centerY;
-      const distance = Math.hypot(deltaX, deltaY) || 1;
-      const unitX = deltaX / distance;
-      const unitY = deltaY / distance;
-      const start = toSvgPoint(centerX + unitX * radius * 0.78, centerY + unitY * radius * 0.78);
-      const elbow = toSvgPoint(centerX + unitX * radius * 1.02, centerY + unitY * radius * 1.02);
-      const end = toSvgPoint(labelX - unitX * (labelRect.width / 2 + 3), labelY);
-      const line = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
-      line.setAttribute("points", `${start.x},${start.y} ${elbow.x},${elbow.y} ${end.x},${end.y}`);
-      group.appendChild(line);
-    });
-
-    pie.parentElement?.insertBefore(group, pie.nextSibling);
-  });
-}
-
-let stackClipSequence = 0;
-const stackClipNamespaces = new WeakMap<Element, string>();
-const stackRoundTimers = new WeakMap<ApexCharts, number>();
-
-function getStackClipNamespace(chartRoot: Element) {
-  const existing = stackClipNamespaces.get(chartRoot);
-  if (existing) return existing;
-  stackClipSequence += 1;
-  const namespace = `stack-chart-${stackClipSequence}`;
-  stackClipNamespaces.set(chartRoot, namespace);
-  return namespace;
-}
-
-function clearStackBarSegmentClips(chartContext: ApexCharts) {
-  const chartRoot = (chartContext as unknown as { el?: Element }).el;
-  const svg = chartRoot?.querySelector<SVGSVGElement>("svg.apexcharts-svg");
-  if (!svg) return;
-  svg.querySelector("defs[data-stack-rounded]")?.remove();
-  svg.querySelectorAll(".apexcharts-bar-series .apexcharts-bar-area").forEach((segment) => {
-    segment.removeAttribute("clip-path");
-  });
-}
-
-function scheduleStackBarRounding(chartContext: ApexCharts, radius: number) {
-  clearStackBarSegmentClips(chartContext);
-  const activeTimer = stackRoundTimers.get(chartContext);
-  if (activeTimer !== undefined) window.clearTimeout(activeTimer);
-  const nextTimer = window.setTimeout(() => {
-    stackRoundTimers.delete(chartContext);
-    roundStackBarSegments(chartContext, radius);
-  }, 2200);
-  stackRoundTimers.set(chartContext, nextTimer);
-}
-
-function roundStackBarSegments(chartContext: ApexCharts, radius: number) {
-  window.requestAnimationFrame(() => {
-    const chartRoot = (chartContext as unknown as { el?: Element }).el;
-    const svg = chartRoot?.querySelector<SVGSVGElement>("svg.apexcharts-svg");
-    if (!chartRoot || !svg) return;
-
-    svg.querySelector("defs[data-stack-rounded]")?.remove();
-    const definitions = document.createElementNS("http://www.w3.org/2000/svg", "defs");
-    definitions.setAttribute("data-stack-rounded", "true");
-    const clipNamespace = getStackClipNamespace(chartRoot);
-
-    svg.querySelectorAll<SVGGraphicsElement>(".apexcharts-bar-series .apexcharts-bar-area").forEach((segment, index) => {
-      const bounds = segment.getBBox();
-      if (bounds.width <= 0 || bounds.height <= 0) return;
-      const appliedRadius = Math.min(radius, bounds.width / 2, bounds.height / 2);
-      if (appliedRadius <= 0) {
-        segment.removeAttribute("clip-path");
-        return;
-      }
-
-      const clipId = `${clipNamespace}-segment-${index}`;
-      const clipPath = document.createElementNS("http://www.w3.org/2000/svg", "clipPath");
-      const clipRect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-      clipPath.setAttribute("id", clipId);
-      clipRect.setAttribute("x", String(bounds.x));
-      clipRect.setAttribute("y", String(bounds.y));
-      clipRect.setAttribute("width", String(bounds.width));
-      clipRect.setAttribute("height", String(bounds.height));
-      clipRect.setAttribute("rx", String(appliedRadius));
-      clipRect.setAttribute("ry", String(appliedRadius));
-      clipPath.appendChild(clipRect);
-      definitions.appendChild(clipPath);
-      segment.setAttribute("clip-path", `url(#${clipId})`);
-    });
-
-    svg.prepend(definitions);
-  });
-}
 
 const boxTemplates: BoxTemplate[] = [
   { size: "1x1", label: "Box 1x1", columns: 1, rows: 1 },
@@ -1117,7 +964,7 @@ function WorkspaceCell({ cell, occupied }: { cell: number; occupied: boolean }) 
   return (
     <div
       ref={setNodeRef}
-      className={`min-h-20 rounded-md border border-dashed ${
+      className={`min-h-20 rounded-[0.875rem] border border-dashed ${
         occupied ? "border-slate-200/50 bg-slate-200/35" : "border-slate-200 bg-white/55"
       }`}
     />
@@ -1357,7 +1204,11 @@ function WidgetSlot({
         { id: "series-2", label: "Pending", cells: ["D7"] },
       ];
   const chartColors = widget?.chartColors?.length ? widget.chartColors : defaultChartColors;
-  const chartFontSize = widget?.chartFontSize ?? 10;
+  const displayScale = useDisplayScale();
+  const chartFontSizeSetting = widget?.chartFontSize ?? 10;
+  // Sizes are set for a 1920x1080 screen; scale them so charts keep their proportions on laptops.
+  const scaleFont = (size: number) => Math.max(8, Math.round(size * displayScale * 10) / 10);
+  const chartFontSize = scaleFont(chartFontSizeSetting);
   const chartLegendPosition = widget?.chartLegendPosition ?? "bottom";
   const chartShowLegend = widget?.chartShowLegend ?? true;
   const chartBarBorderRadius = widget?.barBorderRadius ?? widget?.columnBorderRadius ?? 6;
@@ -1368,45 +1219,10 @@ function WidgetSlot({
   const markerZoneLowEnd = Math.max(0, Math.min(100, widget?.barMarkerZoneLowEnd ?? 50));
   const markerZoneMidEnd = Math.max(markerZoneLowEnd, Math.min(100, widget?.barMarkerZoneMidEnd ?? 80));
   const markerZoneOpacity = Math.max(0, Math.min(100, widget?.barMarkerZoneOpacity ?? 32));
-  const markerZoneBackground = `linear-gradient(to right, ${widget?.barMarkerZoneLowColor ?? "#fee2e2"} 0%, ${widget?.barMarkerZoneLowColor ?? "#fee2e2"} ${markerZoneLowEnd}%, ${widget?.barMarkerZoneMidColor ?? "#fef3c7"} ${markerZoneLowEnd}%, ${widget?.barMarkerZoneMidColor ?? "#fef3c7"} ${markerZoneMidEnd}%, ${widget?.barMarkerZoneHighColor ?? "#dcfce7"} ${markerZoneMidEnd}%, ${widget?.barMarkerZoneHighColor ?? "#dcfce7"} 100%)`;
   const currentLineAnnotations = widget?.lineAnnotations ?? [];
   const SelectedIcon = iconOptions.find((option) => option.name === widget?.iconName)?.icon ?? Package;
-  const barChartOptions: ApexOptions = {
-    chart: {
-      animations: chartAnimations,
-      background: "transparent",
-      parentHeightOffset: 0,
-      toolbar: { show: false },
-    },
-    colors: chartColors,
-    dataLabels: {
-      enabled: true,
-      formatter: (value, options) => {
-        const actual = barPercentageMode ? `${Number(value).toFixed(1)}%` : Number(value).toLocaleString();
-        if (widget?.type !== "bar-markers" || !(widget.barMarkerShowValue ?? true)) return actual;
-        const target = Number(barMarkerValues[options?.dataPointIndex ?? 0] ?? 0);
-        return `${actual} | T:${barPercentageMode ? `${target.toFixed(1)}%` : target.toLocaleString()}`;
-      },
-      style: { fontSize: `${widget?.type === "bar-markers" ? (widget.barMarkerFontSize ?? 10) : chartFontSize}px`, fontWeight: 800 },
-    },
-    grid: { borderColor: "#e2e8f0", padding: { left: 4, right: 8, top: -8, bottom: -8 } },
-    legend: {
-      show: false,
-    },
-    plotOptions: { bar: { borderRadius: chartBarBorderRadius, borderRadiusApplication: "around", distributed: true, horizontal: true } },
-    states: { active: { filter: { type: "none" } }, hover: { filter: { type: "none" } } },
-    tooltip: { enabled: true, y: { formatter: (value) => barPercentageMode ? `${Number(value).toFixed(2)}%` : formatChartTooltipValue(value) } },
-    xaxis: {
-      categories: currentBarItems.map((item) => item.label || item.cell),
-      max: effectiveBarMax,
-      min: 0,
-      labels: { formatter: barPercentageMode ? (value) => `${Math.round(Number(value))}%` : undefined, style: { fontSize: `${chartFontSize}px` } },
-    },
-    yaxis: { labels: { maxWidth: Math.max(90, chartFontSize * 8), style: { fontSize: `${chartFontSize}px`, fontWeight: 700 } } },
-  };
   const isStackColumn100 = widget?.type === "stack-100-column";
   const isStackColumn = widget?.type === "stack-column" || isStackColumn100;
-  const isStackColumnPercentage = isStackColumn100 || (widget?.type === "stack-column" && (widget.stackColumnPercentage ?? false));
   const isStackBar = widget?.type === "stack-bar" || widget?.type === "stack-column" || widget?.type === "stack-100-bar" || isStackColumn100;
   const isLineChart = widget?.type === "basic-line" || widget?.type === "line-annotations";
   const isAnnotatedLine = widget?.type === "line-annotations";
@@ -1484,259 +1300,6 @@ function WidgetSlot({
       window.removeEventListener("excel-upload-replaced", handleUploadReplaced);
     };
   }, [usesMaximumValue, widget?.barMax, widget?.barMaxInput, widget?.sheetName, widget?.sourceUploadId, widget?.type]);
-  const pieChartOptions: ApexOptions = {
-    chart: {
-      animations: chartAnimations,
-      background: "transparent",
-      ...(widget?.type === "simple-pie" && widget.pieShowValueCallouts
-        ? { events: {
-            animationEnd: drawPieValueCallouts,
-            mounted: drawPieValueCallouts,
-            updated: drawPieValueCallouts,
-          } }
-        : {}),
-      parentHeightOffset: 0,
-      toolbar: { show: false },
-    },
-    colors: chartColors,
-    dataLabels: {
-      enabled: true,
-      formatter: (percentage, options) => {
-        if (widget?.type === "simple-pie" && widget.pieShowValueCallouts) {
-          const index = options?.seriesIndex ?? 0;
-          return `${currentBarItems[index]?.label ?? `Series ${index + 1}`}: ${formatChartTooltipValue(pieValues[index] ?? 0)}`;
-        }
-        return `${Number(percentage).toFixed(1)}%`;
-      },
-      style: { colors: [widget?.type === "simple-pie" && widget.pieShowValueCallouts ? "#334155" : "#ffffff"], fontSize: `${chartFontSize}px`, fontWeight: 800 },
-      dropShadow: { enabled: true, blur: 2, opacity: 0.7 },
-    },
-    labels: currentBarItems.map((item) => item.label || item.cell),
-    legend: { fontSize: `${chartFontSize}px`, fontWeight: 700, position: chartLegendPosition, show: chartShowLegend },
-    plotOptions: {
-      pie: {
-        customScale: widget?.type === "simple-donut" ? 1 : 1,
-        dataLabels: {
-          offset: widget?.type === "simple-pie" ? (widget.pieShowValueCallouts ? 24 : -12) : 0,
-          minAngleToShowLabel: 8,
-        },
-        expandOnClick: widget?.type !== "simple-donut",
-        donut: {
-          size: "56%",
-          labels: {
-            show: widget?.type === "simple-donut",
-            name: { show: true },
-            total: { show: true, label: "Total", formatter: (chart) => Math.round(chart.globals.seriesTotals.reduce((sum: number, value: number) => sum + value, 0)).toLocaleString("en-US") },
-            value: { show: true, formatter: (value) => Math.round(Number(value)).toLocaleString("en-US") },
-          },
-        },
-      },
-    },
-    states: { active: { filter: { type: "none" } }, hover: { filter: { type: "lighten" } } },
-    stroke: {
-      colors: ["var(--chart-surface)"],
-      lineCap: "round",
-      width: widget?.type === "simple-donut" ? 7 : 3,
-    },
-    tooltip: { y: { formatter: formatChartTooltipValue } },
-  };
-  const stackChartOptions: ApexOptions = {
-    chart: {
-      animations: chartAnimations,
-      background: "transparent",
-      events: {
-        animationEnd: (chart) => {
-          roundStackBarSegments(chart, chartBarBorderRadius);
-        },
-        mounted: (chart) => {
-          scheduleStackBarRounding(chart, chartBarBorderRadius);
-        },
-        updated: (chart) => {
-          scheduleStackBarRounding(chart, chartBarBorderRadius);
-        },
-      },
-      parentHeightOffset: 0,
-      stacked: true,
-      stackType: widget?.type === "stack-100-bar" || isStackColumnPercentage ? "100%" : "normal",
-      toolbar: { show: false },
-    },
-    colors: chartColors,
-    dataLabels: {
-      enabled: widget?.columnShowDataLabels ?? true,
-      background: { enabled: false },
-      ...(isStackColumn || isStackColumnPercentage ? {
-        formatter: (value: number, options) => {
-          // In a 100% stack ApexCharts already hands over each segment's share in percent.
-          if (isStackColumnPercentage) return `${Number(value).toFixed(1)}%`;
-          const categoryIndex = options?.dataPointIndex ?? 0;
-          const total = currentStackSeries.reduce((sum, _, seriesIndex) => sum + Number(stackValues[seriesIndex]?.[categoryIndex] ?? 0), 0);
-          const percentage = total > 0 ? (Number(value) / total) * 100 : 0;
-          return `${percentage.toFixed(1)}%`;
-        },
-      } : {}),
-      style: { fontSize: `${chartFontSize}px`, fontWeight: 800 },
-    },
-    grid: {
-      borderColor: "#e2e8f0",
-      padding: {
-        left: 4,
-        right: 8,
-        top: widget?.type === "stack-100-bar" ? -16 : isStackColumn100 ? 4 : isStackColumn ? 4 : -4,
-        bottom: widget?.type === "stack-100-bar" ? -12 : isStackColumn100 ? 0 : isStackColumn ? 4 : -8,
-      },
-    },
-    legend: {
-      fontSize: `${chartFontSize}px`,
-      fontWeight: 700,
-      offsetY: widget?.type === "stack-100-bar" ? 6 : 0,
-      position: chartLegendPosition,
-      show: chartShowLegend,
-    },
-    plotOptions: {
-      bar: {
-        borderRadius: chartBarBorderRadius,
-        borderRadiusApplication: "around",
-        borderRadiusWhenStacked: "all",
-        ...(isStackColumn
-          ? { columnWidth: "64%" }
-          : { barHeight: widget?.type === "stack-100-bar" ? "92%" : "70%" }),
-        horizontal: !isStackColumn,
-      },
-    },
-    states: { active: { filter: { type: "none" } }, hover: { filter: { type: "none" } } },
-    stroke: { colors: ["var(--chart-surface)"], lineCap: "round", show: true, width: 2 },
-    tooltip: { enabled: true, y: { formatter: formatChartTooltipValue } },
-    xaxis: {
-      categories: currentStackCategories.map((category) => category.label),
-      max: isStackColumn ? undefined : widget?.type === "stack-100-bar" ? 100 : effectiveBarMax,
-      min: isStackColumn ? undefined : 0,
-      labels: {
-        formatter: widget?.type === "stack-100-bar" ? (value) => `${Math.round(Number(value))}%` : undefined,
-        style: { fontSize: `${chartFontSize}px` },
-      },
-    },
-    yaxis: isStackColumnPercentage
-      ? { max: 100, min: 0, labels: { formatter: (value) => isStackColumn100 ? `${Math.round(Number(value))}%` : `${Math.round(Number(value))}`, style: { fontSize: `${chartFontSize}px`, fontWeight: 700 } } }
-      : isStackColumn
-        ? { max: effectiveBarMax, min: 0, labels: { formatter: (value) => formatStackAxisValue(Number(value), effectiveBarMax), style: { fontSize: `${chartFontSize}px`, fontWeight: 700 } } }
-        : { labels: { maxWidth: Math.max(90, chartFontSize * 8), style: { fontSize: `${chartFontSize}px`, fontWeight: 700 } } },
-  };
-  const lineChartOptions: ApexOptions = {
-    annotations: {
-      xaxis: currentLineAnnotations.filter((item) => item.axis === "x" && item.value).map((item) => ({
-        x: item.value,
-        borderColor: item.color,
-        strokeDashArray: 4,
-        label: { text: item.label, style: { background: item.color, color: "#ffffff", fontSize: `${chartFontSize}px` } },
-      })),
-      yaxis: currentLineAnnotations.filter((item) => item.axis === "y" && Number.isFinite(Number(item.value))).map((item) => ({
-        y: Number(item.value),
-        borderColor: item.color,
-        strokeDashArray: 4,
-        label: { text: item.label, style: { background: item.color, color: "#ffffff", fontSize: `${chartFontSize}px` } },
-      })),
-    },
-    chart: { animations: chartAnimations, background: "transparent", parentHeightOffset: 0, toolbar: { show: false }, zoom: { enabled: false } },
-    colors: chartColors,
-    dataLabels: { enabled: false },
-    grid: { borderColor: "#e2e8f0", padding: { left: 4, right: 10, top: -4, bottom: 0 } },
-    legend: { fontSize: `${chartFontSize}px`, fontWeight: 700, position: chartLegendPosition, show: chartShowLegend },
-    markers: { size: widget?.lineShowMarkers ?? true ? 4 : 0, strokeColors: "var(--chart-surface)", strokeWidth: 2, hover: { sizeOffset: 2 } },
-    stroke: { curve: widget?.lineCurve ?? "smooth", lineCap: "round", width: widget?.lineStrokeWidth ?? 3 },
-    tooltip: { shared: true, intersect: false, y: { formatter: formatChartTooltipValue } },
-    xaxis: { categories: currentStackCategories.map((category) => category.label), labels: { style: { fontSize: `${chartFontSize}px` } } },
-    yaxis: {
-      max: effectiveBarMax,
-      min: 0,
-      labels: { formatter: (value) => Number(value).toLocaleString(), style: { fontSize: `${chartFontSize}px` } },
-    },
-  };
-  const columnChartOptions: ApexOptions = {
-    chart: {
-      animations: chartAnimations,
-      background: "transparent",
-      events: {
-        mounted: (chart) => roundColumnDataLabelBackgrounds(chart),
-        updated: (chart) => roundColumnDataLabelBackgrounds(chart),
-      },
-      parentHeightOffset: 0,
-      toolbar: { show: false },
-      zoom: { enabled: false },
-    },
-    colors: chartColors,
-    dataLabels: {
-      background: {
-        borderColor: "var(--column-label-border)",
-        borderRadius: 999,
-        borderWidth: 1,
-        enabled: widget?.columnShowDataLabelBackground ?? true,
-        foreColor: "var(--column-label-text)",
-        opacity: 1,
-        padding: 6,
-      },
-      enabled: widget?.columnShowDataLabels ?? true,
-      formatter: (value) => Number(value).toLocaleString(),
-      offsetY: -10,
-      style: { fontSize: `${chartFontSize}px`, fontWeight: 800 },
-    },
-    grid: { borderColor: "#e2e8f0", padding: { left: 4, right: 8, top: 8, bottom: 4 } },
-    legend: { fontSize: `${chartFontSize}px`, fontWeight: 700, position: chartLegendPosition, show: chartShowLegend },
-    plotOptions: {
-      bar: {
-        borderRadius: chartBarBorderRadius,
-        borderRadiusApplication: "end",
-        columnWidth: `${widget?.columnWidth ?? 55}%`,
-        dataLabels: { position: "top" },
-        horizontal: false,
-      },
-    },
-    states: { active: { filter: { type: "none" } }, hover: { filter: { type: "none" } } },
-    tooltip: { shared: true, intersect: false, y: { formatter: formatChartTooltipValue } },
-    xaxis: {
-      categories: currentStackCategories.map((category) => category.label),
-      labels: {
-        hideOverlappingLabels: false,
-        rotate: widget?.columnLabelRotation ?? -45,
-        rotateAlways: true,
-        style: { fontSize: `${chartFontSize}px` },
-        trim: false,
-      },
-    },
-    yaxis: {
-      max: effectiveBarMax,
-      min: 0,
-      labels: { formatter: (value) => Number(value).toLocaleString(), style: { fontSize: `${chartFontSize}px` } },
-    },
-  };
-  const radarChartOptions: ApexOptions = {
-    chart: { animations: chartAnimations, background: "transparent", fontFamily: "Sarabun, Tahoma, sans-serif", offsetY: 2, parentHeightOffset: 0, toolbar: { show: false } },
-    colors: chartColors,
-    dataLabels: { enabled: false },
-    fill: { opacity: widget?.radarFillOpacity ?? 0.2 },
-    grid: { padding: { bottom: -14, left: -12, right: -12, top: -14 } },
-    legend: { fontSize: `${chartFontSize}px`, fontWeight: 700, position: chartLegendPosition, show: chartShowLegend },
-    markers: {
-      size: widget?.radarMarkerSize ?? 4,
-      strokeColors: ["#ffffff"],
-      strokeWidth: 2,
-      hover: { sizeOffset: 2 },
-    },
-    plotOptions: {
-      radar: {
-        polygons: {
-          fill: { colors: [widget?.radarPolygonColor1 ?? "#f8fafc", widget?.radarPolygonColor2 ?? "#eef2f6"] },
-          strokeColors: widget?.radarPolygonStrokeColor ?? "#cbd5e1",
-        },
-      },
-    },
-    stroke: { width: widget?.radarStrokeWidth ?? 2 },
-    tooltip: { intersect: false, shared: false, y: { formatter: formatChartTooltipValue } },
-    xaxis: {
-      categories: currentStackCategories.map((category) => category.label),
-      labels: { style: { fontFamily: "Sarabun, Tahoma, sans-serif", fontSize: `${chartFontSize}px`, fontWeight: 800 } },
-    },
-    yaxis: { max: effectiveBarMax, min: 0, show: false, tickAmount: 5 },
-  };
   const radarCategoryCount = currentStackCategories.length;
   const radarSeries = currentStackSeries.map((series, seriesIndex) => ({
     name: series.label || `Series ${seriesIndex + 1}`,
@@ -1784,25 +1347,27 @@ function WidgetSlot({
             const value = Math.max(0, Number(barValues[index] ?? 0));
             const widthPercent = Math.max(0, Math.min(100, (value / effectiveBarMax) * 100));
             const displayValue = barPercentageMode ? `${value.toFixed(1)}%` : value.toLocaleString(undefined, { maximumFractionDigits: 2 });
+            // Keep the value inside the bar only when the bar is long enough to hold it.
+            const valueInside = widthPercent >= 18;
             return (
               <div key={item.id} className="grid min-h-0 flex-1 items-center gap-1.5 px-1" style={{ gridTemplateColumns: labelColumns }}>
                 <div className="truncate text-right font-bold text-slate-600" style={{ fontSize: `${chartFontSize}px` }} title={item.label || item.cell}>
                   {item.label || item.cell}
                 </div>
-                <div className="relative h-[62%] min-h-3 overflow-visible rounded-sm" title={`${item.label || item.cell}: ${displayValue}`}>
+                <div className="relative h-[72%] min-h-3 overflow-visible bg-slate-100" style={{ borderRadius: `${chartBarBorderRadius}px` }} title={`${item.label || item.cell}: ${displayValue}`}>
                   <div className="pointer-events-none absolute inset-0 z-0 rounded-sm" aria-hidden="true">
                     {axisSteps.map((step) => (
                       <span key={step} className="absolute inset-y-0 w-px bg-slate-200" style={{ left: `${step}%` }} />
                     ))}
                   </div>
                   <div
-                    className="relative z-10 flex h-full min-w-[2px] items-center justify-center rounded-[inherit] px-1.5 text-center font-extrabold text-white transition-[width] duration-700 ease-out"
+                    className={`relative z-10 flex h-full min-w-[3px] items-center justify-center overflow-hidden whitespace-nowrap text-center font-extrabold text-white transition-[width] duration-700 ease-out ${valueInside ? "px-1.5" : ""}`}
                     style={{ backgroundColor: chartColors[index % chartColors.length], borderRadius: `${chartBarBorderRadius}px`, fontSize: `${chartFontSize}px`, width: `${widthPercent}%` }}
                   >
-                    {widthPercent >= 18 ? displayValue : null}
+                    {valueInside ? displayValue : null}
                   </div>
-                  {widthPercent < 18 ? (
-                    <span className="absolute top-1/2 -translate-y-1/2 whitespace-nowrap font-extrabold text-slate-700" style={{ fontSize: `${chartFontSize}px`, left: `calc(${widthPercent}% + 4px)` }}>
+                  {!valueInside ? (
+                    <span className="absolute top-1/2 z-10 -translate-y-1/2 whitespace-nowrap font-extrabold text-slate-700" style={{ fontSize: `${chartFontSize}px`, left: `calc(${widthPercent}% + 6px)` }}>
                       {displayValue}
                     </span>
                   ) : null}
@@ -1817,36 +1382,6 @@ function WidgetSlot({
             {axisSteps.map((step) => <span key={step}>{`${Math.round((effectiveBarMax * step) / 100).toLocaleString()}${barPercentageMode ? "%" : ""}`}</span>)}
           </div>
         </div>
-      </div>
-    );
-  }
-
-  function renderBarMarkerLabels() {
-    if (!isBarMarkers || !(widget?.barMarkerShowLabel ?? true)) return null;
-    const markerColor = widget?.barMarkerColor ?? "#e42f44";
-    const labelText = widget?.barMarkerLabelText || "Target";
-    return (
-      <div className="pointer-events-none absolute bottom-0 right-2 top-0 z-30 overflow-visible" style={{ left: "clamp(52px, 22%, 96px)" }} aria-hidden="true">
-        {currentBarItems.map((item, index) => {
-          const target = Math.max(0, Number(barMarkerValues[index] ?? 0));
-          const targetPercent = Math.max(0, Math.min(100, (target / effectiveBarMax) * 100));
-          const rowPercent = ((index + 0.5) / Math.max(1, currentBarItems.length)) * 100;
-          return (
-            <span
-              key={`${item.id}-target-label`}
-              className="absolute whitespace-nowrap rounded px-1 py-px font-extrabold leading-tight text-white shadow-sm"
-              style={{
-                backgroundColor: markerColor,
-                fontSize: `${widget?.barMarkerLabelFontSize ?? 9}px`,
-                left: `${targetPercent}%`,
-                top: `${rowPercent}%`,
-                transform: "translate(-50%, -145%)",
-              }}
-            >
-              {labelText}
-            </span>
-          );
-        })}
       </div>
     );
   }
@@ -2550,7 +2085,7 @@ function WidgetSlot({
             <FontSizeInput
               max={96}
               min={6}
-              value={chartFontSize}
+              value={chartFontSizeSetting}
               onCommit={(value) => onUpdateWidget(boxId, widget.id, { chartFontSize: value ?? 10 })}
             />
           </label>
@@ -2859,7 +2394,6 @@ function WidgetSlot({
             editable ? isSelected ? "outline outline-2 outline-offset-2 outline-cj-blue shadow-panel" : "shadow-sm" : ""
           } ${showUpdateNotice && !editable ? "animate-widget-content-update" : ""}`}
           style={{
-            "--widget-chart-font-size": `${chartFontSize}px`,
             "--widget-background-color": widget.backgroundColor ?? "#ffffff",
             ...(widget.type === "title" || widget.type === "text" || isTextQuery || isLiveDateTime
               ? { backgroundColor: widget.useBackgroundColor ? (widget.backgroundColor ?? "#ffffff") : undefined }
@@ -3029,45 +2563,68 @@ function WidgetSlot({
           ) : isBarMarkers ? (
             <div className="absolute inset-1 overflow-visible rounded bg-white">
               {renderBarLegend()}
-              <div className="absolute inset-x-0 min-h-0 overflow-hidden" style={barChartViewportStyle}>
-                {widget.barMarkerZoneEnabled ?? false ? (
-                  <div
-                    className="pointer-events-none absolute bottom-7 right-2 top-2 z-0 rounded-sm"
-                    style={{ background: markerZoneBackground, left: "clamp(52px, 22%, 96px)", opacity: markerZoneOpacity / 100 }}
-                  />
-                ) : null}
-                <div className="workspace-chart absolute inset-0 z-10 overflow-visible">
-              {barValues.length > 0 && barMarkerValues.length === barValues.length ? (
-                <Suspense fallback={<div className="grid h-full place-items-center text-[10px] font-bold text-slate-400">Loading chart...</div>}>
-                  <ApexBarChart
-                    options={barChartOptions}
-                    markerData={currentBarItems.map((item, index) => ({
-                      x: item.label || item.cell,
-                      y: barValues[index] ?? 0,
-                      goals: [{
-                        name: "Target",
-                        value: barMarkerValues[index] ?? 0,
-                        strokeColor: widget.barMarkerColor ?? "#e42f44",
-                        strokeHeight: widget.barMarkerHeight ?? 5,
-                        strokeWidth: widget.barMarkerWidth ?? 3,
-                      }],
-                    }))}
-                  />
-                </Suspense>
-              ) : (
-                <div className="grid h-full place-items-center px-2 text-center text-[10px] font-bold text-slate-400">{barStatus}</div>
-              )}
-                </div>
-                {barValues.length > 0 && barMarkerValues.length === barValues.length ? renderBarMarkerLabels() : null}
+              <div className="workspace-chart absolute inset-x-0 min-h-0" style={barChartViewportStyle}>
+                {barValues.length > 0 && barMarkerValues.length === barValues.length ? (
+                  <Suspense fallback={<div className="grid h-full place-items-center text-[10px] font-bold text-slate-400">Loading chart...</div>}>
+                    <EChartsBarChart
+                      variant="markers"
+                      borderRadius={chartBarBorderRadius}
+                      colors={chartColors}
+                      fontSize={chartFontSize}
+                      formatValue={formatChartTooltipValue}
+                      items={currentBarItems.map((item, index) => ({ label: item.label || item.cell, value: barValues[index] ?? 0, target: barMarkerValues[index] ?? 0 }))}
+                      legendPosition={chartLegendPosition}
+                      marker={{
+                        color: widget.barMarkerColor ?? "#e42f44",
+                        height: widget.barMarkerHeight ?? 5,
+                        labelFontSize: scaleFont(widget.barMarkerLabelFontSize ?? 9),
+                        labelOffset: widget.barMarkerLabelOffsetY ?? 4,
+                        labelText: widget.barMarkerLabelText || "Target",
+                        labelTextColor: widget.barMarkerLabelTextColor ?? "#ffffff",
+                        showLabel: widget.barMarkerShowLabel ?? true,
+                        showValue: widget.barMarkerShowValue ?? true,
+                        valueFontSize: scaleFont(widget.barMarkerFontSize ?? 10),
+                        width: widget.barMarkerWidth ?? 3,
+                      }}
+                      max={effectiveBarMax}
+                      percentMode={barPercentageMode}
+                      showLegend={false}
+                      zones={widget.barMarkerZoneEnabled ?? false ? {
+                        highColor: widget.barMarkerZoneHighColor ?? "#dcfce7",
+                        lowColor: widget.barMarkerZoneLowColor ?? "#fee2e2",
+                        lowEnd: markerZoneLowEnd,
+                        midColor: widget.barMarkerZoneMidColor ?? "#fef3c7",
+                        midEnd: markerZoneMidEnd,
+                        opacity: markerZoneOpacity,
+                      } : undefined}
+                    />
+                  </Suspense>
+                ) : (
+                  <div className="grid h-full place-items-center px-2 text-center text-[10px] font-bold text-slate-400">{barStatus}</div>
+                )}
               </div>
             </div>
-          ) : isStackBar ? (
+          ) : isStackBar || isColumnChart ? (
             <div className="workspace-chart absolute inset-1 overflow-visible rounded bg-white">
               {stackValues.length > 0 ? (
                 <Suspense fallback={<div className="grid h-full place-items-center text-[10px] font-bold text-slate-400">Loading chart...</div>}>
-                  <ApexBarChart
-                    options={stackChartOptions}
+                  <EChartsBarChart
+                    variant={isColumnChart ? "column" : (widget.type as "stack-bar" | "stack-100-bar" | "stack-column" | "stack-100-column")}
+                    borderRadius={chartBarBorderRadius}
+                    categories={currentStackCategories.map((category) => category.label)}
+                    colors={chartColors}
+                    columnWidth={widget.columnWidth ?? 55}
+                    fontSize={chartFontSize}
+                    formatAxis={widget.type === "stack-column" ? (value) => formatStackAxisValue(value, effectiveBarMax) : undefined}
+                    formatValue={formatChartTooltipValue}
+                    labelBackground={widget.columnShowDataLabelBackground ?? true}
+                    labelRotation={widget.columnLabelRotation ?? -45}
+                    legendPosition={chartLegendPosition}
+                    max={widget.type === "stack-100-bar" || widget.type === "stack-100-column" ? undefined : effectiveBarMax}
+                    percentValues={widget.type === "stack-column" && (widget.stackColumnPercentage ?? false)}
                     series={currentStackSeries.map((series, index) => ({ name: series.label, data: stackValues[index] ?? [] }))}
+                    showDataLabels={widget.columnShowDataLabels ?? true}
+                    showLegend={chartShowLegend}
                   />
                 </Suspense>
               ) : (
@@ -3078,22 +2635,19 @@ function WidgetSlot({
             <div className="workspace-chart absolute inset-1 overflow-visible rounded bg-white">
               {stackValues.length > 0 ? (
                 <Suspense fallback={<div className="grid h-full place-items-center text-[10px] font-bold text-slate-400">Loading chart...</div>}>
-                  <ApexLineChart
-                    options={lineChartOptions}
+                  <EChartsLineChart
+                    annotations={isAnnotatedLine ? currentLineAnnotations : undefined}
+                    categories={currentStackCategories.map((category) => category.label)}
+                    colors={chartColors}
+                    curve={widget.lineCurve ?? "smooth"}
+                    fontSize={chartFontSize}
+                    formatValue={formatChartTooltipValue}
+                    legendPosition={chartLegendPosition}
+                    max={effectiveBarMax}
                     series={currentStackSeries.map((series, index) => ({ name: series.label, data: stackValues[index] ?? [] }))}
-                  />
-                </Suspense>
-              ) : (
-                <div className="grid h-full place-items-center px-2 text-center text-[10px] font-bold text-slate-400">{barStatus}</div>
-              )}
-            </div>
-          ) : isColumnChart ? (
-            <div className="column-rotated-chart workspace-chart absolute inset-1 overflow-visible rounded bg-white">
-              {stackValues.length > 0 ? (
-                <Suspense fallback={<div className="grid h-full place-items-center text-[10px] font-bold text-slate-400">Loading chart...</div>}>
-                  <ApexBarChart
-                    options={columnChartOptions}
-                    series={currentStackSeries.map((series, index) => ({ name: series.label, data: stackValues[index] ?? [] }))}
+                    showLegend={chartShowLegend}
+                    showMarkers={widget.lineShowMarkers ?? true}
+                    strokeWidth={Math.max(1.5, (widget.lineStrokeWidth ?? 3) * displayScale)}
                   />
                 </Suspense>
               ) : (
@@ -3104,9 +2658,20 @@ function WidgetSlot({
             <div className="workspace-chart absolute inset-0 overflow-visible rounded bg-white">
               {canRenderRadar ? (
                 <Suspense fallback={<div className="grid h-full place-items-center text-[10px] font-bold text-slate-400">Loading chart...</div>}>
-                  <ApexRadarChart
-                    options={radarChartOptions}
+                  <EChartsRadarChart
+                    categories={currentStackCategories.map((category) => category.label)}
+                    colors={chartColors}
+                    fillOpacity={widget.radarFillOpacity ?? 0.2}
+                    fontSize={chartFontSize}
+                    formatValue={formatChartTooltipValue}
+                    legendPosition={chartLegendPosition}
+                    markerSize={Math.max(2, (widget.radarMarkerSize ?? 4) * displayScale)}
+                    max={effectiveBarMax}
+                    polygonColors={[widget.radarPolygonColor1 ?? "#f8fafc", widget.radarPolygonColor2 ?? "#eef2f6"]}
+                    polygonStrokeColor={widget.radarPolygonStrokeColor ?? "#cbd5e1"}
                     series={radarSeries}
+                    showLegend={chartShowLegend}
+                    strokeWidth={Math.max(1, (widget.radarStrokeWidth ?? 2) * displayScale)}
                   />
                 </Suspense>
               ) : (
@@ -3116,14 +2681,19 @@ function WidgetSlot({
               )}
             </div>
           ) : isSimplePie ? (
-            <div className={`workspace-chart absolute inset-1 overflow-visible rounded bg-white ${widget.type === "simple-pie" && widget.pieShowValueCallouts ? "pie-value-callout-chart" : ""} ${widget.type === "simple-donut" ? "rounded-spaced-donut-chart" : ""}`}>
+            <div className="workspace-chart absolute inset-1 overflow-visible rounded bg-white">
               {pieValues.some((value) => value > 0) ? (
                 <Suspense fallback={<div className="grid h-full place-items-center text-[10px] font-bold text-slate-400">Loading chart...</div>}>
-                  <ApexPieChart
-                    options={pieChartOptions}
-                    data={pieValues}
-                    type={widget.type === "simple-donut" ? "donut" : "pie"}
-                    center={widget.type === "simple-donut" ? { label: "Total", value: Math.round(pieValues.reduce((sum, value) => sum + value, 0)).toLocaleString("en-US") } : undefined}
+                  <EChartsPieChart
+                    colors={chartColors}
+                    donut={widget.type === "simple-donut"}
+                    fontSize={chartFontSize}
+                    formatValue={formatChartTooltipValue}
+                    labels={currentBarItems.map((item) => item.label || item.cell)}
+                    legendPosition={chartLegendPosition}
+                    showLegend={chartShowLegend}
+                    valueCallouts={widget.type === "simple-pie" && (widget.pieShowValueCallouts ?? false)}
+                    values={pieValues}
                   />
                 </Suspense>
               ) : (
@@ -4490,7 +4060,7 @@ function WorkspaceBoxCard({
     <section
       ref={setNodeRef}
       data-workspace-box={box.id}
-      className={`relative rounded-[10px] border bg-white shadow-panel transition hover:z-30 ${editable && isSelected ? "z-40 border-cj-blue" : "z-10 border-slate-200"} ${isDragging ? "opacity-50" : ""}`}
+      className={`relative rounded-[0.875rem] border bg-white shadow-panel transition hover:z-30 ${editable && isSelected ? "z-40 border-cj-blue" : "z-10 border-slate-200"} ${isDragging ? "opacity-50" : ""}`}
       style={style}
       onClick={() => editable && setIsSelected(true)}
     >
@@ -4517,7 +4087,7 @@ function WorkspaceBoxCard({
         </button> : null}
       </div> : null}
       <div
-        className="absolute inset-1 grid gap-0.5"
+        className="absolute inset-1.5 grid gap-0.5"
         style={{
           gridTemplateColumns: `repeat(${slotColumns}, minmax(0, 1fr))`,
           gridTemplateRows: `repeat(${slotRows}, minmax(0, 1fr))`,
@@ -4671,17 +4241,19 @@ export function BoxWorkspaceEditor({
   const [overCell, setOverCell] = useState<number | null>(null);
   const [overWidgetTarget, setOverWidgetTarget] = useState<{ boxId: string; slot: number } | null>(null);
   const [saveStatus, setSaveStatus] = useState("Ready");
+  // Defaults: auto slide on every 60 s, edge page changing off. The "-v2" keys make screens
+  // that saved the old defaults (off / 10 s / edge on) pick these up once.
   const [autoSlideEnabled, setAutoSlideEnabled] = useState(
-    () => window.localStorage.getItem("cj-wms-auto-slide-enabled") === "true",
+    () => window.localStorage.getItem("cj-wms-auto-slide-enabled-v2") !== "false",
   );
   const [autoSlideRange, setAutoSlideRange] = useState(
     () => window.localStorage.getItem("cj-wms-auto-slide-range") ?? "",
   );
   const [autoSlideSeconds, setAutoSlideSeconds] = useState(
-    () => Math.max(5, Number(window.localStorage.getItem("cj-wms-auto-slide-seconds")) || 10),
+    () => Math.max(5, Number(window.localStorage.getItem("cj-wms-auto-slide-seconds-v2")) || 60),
   );
   const [edgeNavigationEnabled, setEdgeNavigationEnabled] = useState(
-    () => window.localStorage.getItem("cj-wms-edge-page-navigation") !== "false",
+    () => window.localStorage.getItem("cj-wms-edge-page-navigation-v2") === "true",
   );
   const [edgeDirection, setEdgeDirection] = useState<"previous" | "next" | null>(null);
   const [edgeCycle, setEdgeCycle] = useState(0);
@@ -4704,13 +4276,13 @@ export function BoxWorkspaceEditor({
   activePageIdRef.current = activePageId;
 
   useEffect(() => {
-    window.localStorage.setItem("cj-wms-edge-page-navigation", String(edgeNavigationEnabled));
+    window.localStorage.setItem("cj-wms-edge-page-navigation-v2", String(edgeNavigationEnabled));
   }, [edgeNavigationEnabled]);
 
   useEffect(() => {
-    window.localStorage.setItem("cj-wms-auto-slide-enabled", String(autoSlideEnabled));
+    window.localStorage.setItem("cj-wms-auto-slide-enabled-v2", String(autoSlideEnabled));
     window.localStorage.setItem("cj-wms-auto-slide-range", autoSlideRange);
-    window.localStorage.setItem("cj-wms-auto-slide-seconds", String(autoSlideSeconds));
+    window.localStorage.setItem("cj-wms-auto-slide-seconds-v2", String(autoSlideSeconds));
   }, [autoSlideEnabled, autoSlideRange, autoSlideSeconds]);
 
   useEffect(() => {
@@ -5717,7 +5289,7 @@ export function BoxWorkspaceEditor({
 
         <div className={`relative order-1 min-h-[calc(100vh-7rem)] rounded-lg border ${editable ? "border-slate-200 bg-slate-100/70 shadow-panel" : "border-transparent bg-transparent"}`}>
           {editable ? <div
-            className="absolute inset-1 grid gap-1"
+            className="absolute inset-1 grid gap-2"
             style={{
               gridTemplateColumns: `repeat(${workspaceColumns}, minmax(0, 1fr))`,
               gridTemplateRows: `repeat(${workspaceRows}, minmax(72px, 1fr))`,
@@ -5729,7 +5301,7 @@ export function BoxWorkspaceEditor({
           </div> : null}
 
           <div
-            className="absolute inset-1 grid gap-1"
+            className="absolute inset-1 grid gap-2"
             style={{
               gridTemplateColumns: `repeat(${workspaceColumns}, minmax(0, 1fr))`,
               gridTemplateRows: `repeat(${workspaceRows}, minmax(72px, 1fr))`,
