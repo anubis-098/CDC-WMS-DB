@@ -88,6 +88,7 @@ import { createPortal } from "react-dom";
 import { fetchExcelCells, fetchExcelRange, fetchExcelSheets, fetchExcelUploads, fetchWorkspaceLayout, saveWorkspaceLayout } from "../../services/api";
 import type { ExcelUploadRecord } from "../../services/api";
 import { useDisplayScale } from "./displayScale";
+import { darkFill, darkInk, useDarkTheme } from "./themeColors";
 import { WidgetPreviewArt, widgetDescriptions } from "./WidgetPreview";
 import type { WorkspaceBox, WorkspaceLayout, WorkspacePage, WorkspaceWidget } from "../../types/dashboard";
 
@@ -870,6 +871,9 @@ function getWidgetTextStyle(widget: WorkspaceWidget): CSSProperties {
 function AdaptiveWidgetText({ content: contentOverride, widget }: { content?: string; widget: WorkspaceWidget }) {
   const content = contentOverride ?? widget.content ?? widget.label;
   const hasCustomTextColor = Boolean(widget.textColor && widget.textColor.toLowerCase() !== "#122033");
+  const isDarkTheme = useDarkTheme();
+  // A dark custom text color would vanish on the dark theme, unless the widget brings its own background.
+  const textColor = isDarkTheme && !widget.useBackgroundColor ? darkInk(widget.textColor ?? "#122033") : widget.textColor ?? "#122033";
 
   return (
     // The text may run past the widget frame (e.g. after the widget is made smaller) instead of being cut off.
@@ -878,7 +882,8 @@ function AdaptiveWidgetText({ content: contentOverride, widget }: { content?: st
       className="relative z-10 overflow-visible px-1 leading-tight text-cj-navy"
       style={{
         ...getWidgetTextStyle(widget),
-        "--widget-text-color": widget.textColor ?? "#122033",
+        color: textColor,
+        "--widget-text-color": textColor,
         // One line per line typed (Enter still starts a new line); never wrapped by the frame width.
         whiteSpace: "pre",
       } as CSSProperties}
@@ -1204,6 +1209,12 @@ function WidgetSlot({
         { id: "series-2", label: "Pending", cells: ["D7"] },
       ];
   const chartColors = widget?.chartColors?.length ? widget.chartColors : defaultChartColors;
+  // What the charts draw with: on the dark theme, colors that would sink into the background are adjusted.
+  // The editor's color pickers keep showing (and saving) the chosen colors.
+  const isDarkTheme = useDarkTheme();
+  const fill = (color: string) => (isDarkTheme ? darkFill(color) : color);
+  const ink = (color: string) => (isDarkTheme ? darkInk(color) : color);
+  const drawColors = isDarkTheme ? chartColors.map(darkFill) : chartColors;
   const displayScale = useDisplayScale();
   const chartFontSizeSetting = widget?.chartFontSize ?? 10;
   // Sizes are set for a 1920x1080 screen; scale them so charts keep their proportions on laptops.
@@ -1321,7 +1332,7 @@ function WidgetSlot({
       <div className={`absolute inset-x-2 z-20 flex min-h-5 flex-wrap items-center justify-center gap-x-3 gap-y-0.5 overflow-hidden text-[9px] font-bold text-slate-600 ${chartLegendPosition === "top" ? "top-0" : "bottom-0"}`}>
         {currentBarItems.map((item, index) => (
           <span key={item.id} className="inline-flex min-w-0 items-center gap-1">
-            <i className="h-2 w-2 shrink-0 rounded-sm" style={{ backgroundColor: chartColors[index % chartColors.length] }} />
+            <i className="h-2 w-2 shrink-0 rounded-sm" style={{ backgroundColor: drawColors[index % drawColors.length] }} />
             <span className="max-w-24 truncate">{item.label || item.cell}</span>
           </span>
         ))}
@@ -1362,7 +1373,7 @@ function WidgetSlot({
                   </div>
                   <div
                     className={`relative z-10 flex h-full min-w-[3px] items-center justify-center overflow-hidden whitespace-nowrap text-center font-extrabold text-white transition-[width] duration-700 ease-out ${valueInside ? "px-1.5" : ""}`}
-                    style={{ backgroundColor: chartColors[index % chartColors.length], borderRadius: `${chartBarBorderRadius}px`, fontSize: `${chartFontSize}px`, width: `${widthPercent}%` }}
+                    style={{ backgroundColor: drawColors[index % drawColors.length], borderRadius: `${chartBarBorderRadius}px`, fontSize: `${chartFontSize}px`, width: `${widthPercent}%` }}
                   >
                     {valueInside ? displayValue : null}
                   </div>
@@ -2569,13 +2580,13 @@ function WidgetSlot({
                     <EChartsBarChart
                       variant="markers"
                       borderRadius={chartBarBorderRadius}
-                      colors={chartColors}
+                      colors={drawColors}
                       fontSize={chartFontSize}
                       formatValue={formatChartTooltipValue}
                       items={currentBarItems.map((item, index) => ({ label: item.label || item.cell, value: barValues[index] ?? 0, target: barMarkerValues[index] ?? 0 }))}
                       legendPosition={chartLegendPosition}
                       marker={{
-                        color: widget.barMarkerColor ?? "#e42f44",
+                        color: fill(widget.barMarkerColor ?? "#e42f44"),
                         height: widget.barMarkerHeight ?? 5,
                         labelFontSize: scaleFont(widget.barMarkerLabelFontSize ?? 9),
                         labelOffset: widget.barMarkerLabelOffsetY ?? 4,
@@ -2590,10 +2601,10 @@ function WidgetSlot({
                       percentMode={barPercentageMode}
                       showLegend={false}
                       zones={widget.barMarkerZoneEnabled ?? false ? {
-                        highColor: widget.barMarkerZoneHighColor ?? "#dcfce7",
-                        lowColor: widget.barMarkerZoneLowColor ?? "#fee2e2",
+                        highColor: fill(widget.barMarkerZoneHighColor ?? "#dcfce7"),
+                        lowColor: fill(widget.barMarkerZoneLowColor ?? "#fee2e2"),
                         lowEnd: markerZoneLowEnd,
-                        midColor: widget.barMarkerZoneMidColor ?? "#fef3c7",
+                        midColor: fill(widget.barMarkerZoneMidColor ?? "#fef3c7"),
                         midEnd: markerZoneMidEnd,
                         opacity: markerZoneOpacity,
                       } : undefined}
@@ -2612,7 +2623,7 @@ function WidgetSlot({
                     variant={isColumnChart ? "column" : (widget.type as "stack-bar" | "stack-100-bar" | "stack-column" | "stack-100-column")}
                     borderRadius={chartBarBorderRadius}
                     categories={currentStackCategories.map((category) => category.label)}
-                    colors={chartColors}
+                    colors={drawColors}
                     columnWidth={widget.columnWidth ?? 55}
                     fontSize={chartFontSize}
                     formatAxis={widget.type === "stack-column" ? (value) => formatStackAxisValue(value, effectiveBarMax) : undefined}
@@ -2638,7 +2649,7 @@ function WidgetSlot({
                   <EChartsLineChart
                     annotations={isAnnotatedLine ? currentLineAnnotations : undefined}
                     categories={currentStackCategories.map((category) => category.label)}
-                    colors={chartColors}
+                    colors={drawColors}
                     curve={widget.lineCurve ?? "smooth"}
                     fontSize={chartFontSize}
                     formatValue={formatChartTooltipValue}
@@ -2660,7 +2671,7 @@ function WidgetSlot({
                 <Suspense fallback={<div className="grid h-full place-items-center text-[10px] font-bold text-slate-400">Loading chart...</div>}>
                   <EChartsRadarChart
                     categories={currentStackCategories.map((category) => category.label)}
-                    colors={chartColors}
+                    colors={drawColors}
                     fillOpacity={widget.radarFillOpacity ?? 0.2}
                     fontSize={chartFontSize}
                     formatValue={formatChartTooltipValue}
@@ -2685,7 +2696,7 @@ function WidgetSlot({
               {pieValues.some((value) => value > 0) ? (
                 <Suspense fallback={<div className="grid h-full place-items-center text-[10px] font-bold text-slate-400">Loading chart...</div>}>
                   <EChartsPieChart
-                    colors={chartColors}
+                    colors={drawColors}
                     donut={widget.type === "simple-donut"}
                     fontSize={chartFontSize}
                     formatValue={formatChartTooltipValue}
@@ -2722,7 +2733,7 @@ function WidgetSlot({
                 className="block shrink-0"
                 role="img"
                 style={{
-                  color: widget.iconColor ?? "#1473e6",
+                  color: ink(widget.iconColor ?? "#1473e6"),
                   height: `calc(${widget.iconSize ?? 32}px * var(--wms-display-scale, 1))`,
                   maxHeight: "90%",
                   maxWidth: "90%",
