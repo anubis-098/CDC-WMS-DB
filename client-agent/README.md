@@ -47,15 +47,15 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1     # ได้ไฟล์
 ถ้าจะใช้ `https://` ให้ตั้ง HTTPS ตามหัวข้อ HTTPS ใน README หลักก่อน
 
 ## ติดตั้งที่เครื่อง Client
-0. **ให้ Windows เชื่อถือ HTTPS ของ server:** โปรแกรมตรวจใบรับรองตามมาตรฐาน Windows อย่างเดียว ไม่มีการข้ามหรือ pin เอง
-   - ใบรับรอง HTTPS ของ server ต้องออกจาก root CA และมี IP หรือชื่อที่ใช้เชื่อมต่อ (เช่น `10.84.185.1`) อยู่ในช่อง Subject Alternative Name
-   - ติดตั้ง root CA (`.crt`) ลงเครื่องนี้ด้วย PowerShell แบบ Administrator:
-     ```powershell
-     Import-Certificate -FilePath .\server-root.crt -CertStoreLocation Cert:\LocalMachine\Root
-     ```
-   - ทดสอบด้วยการเปิด `https://10.84.185.1:8085` ใน Edge ต้องไม่มีคำเตือนเรื่องใบรับรอง
-1. คัดลอก**ทั้งโฟลเดอร์ `dist\`** จากเครื่องที่ build ไปไว้ที่ `C:\CJWMSAgent\` (`build.ps1` ใส่ไฟล์ที่ต้องใช้ไว้ให้ครบแล้ว: `CJWmsAgent.exe`, `CJWmsAgent-signing.cer`, `trust-signing-cert.ps1`, `install-trust-cert.bat`, `install-startup-task.bat`)
-   - ดับเบิลคลิก **`install-trust-cert.bat`** แล้วกด Yes ที่หน้าต่างขอสิทธิ์ Administrator เครื่องจะเชื่อถือลายเซ็นของโปรแกรม (ถอนด้วย `install-trust-cert.bat remove`)
+0. **เตรียมไฟล์ Root CA ของ server:** โปรแกรมตรวจใบรับรองตามมาตรฐาน Windows อย่างเดียว ไม่มีการข้ามหรือ pin เอง
+   - วาง `hdc-root-ca.cer` (คัดลอกจาก `D:\HDC-Certificates` บน server **เฉพาะไฟล์ .cer ห้ามคัดลอกไฟล์ .key**) ไว้ในโฟลเดอร์ `client-agent\` ก่อน build แล้ว `build.ps1` จะใส่ไฟล์นี้ใน `dist\` ให้เอง ไฟล์ `.cer` ไม่ถูก commit
+   - ใบรับรอง HTTPS ของ server (`certs\server.crt`) ต้องออกจาก Root CA นี้ และมี IP ที่ใช้เชื่อมต่อ (เช่น `10.84.185.1`) ในช่อง Subject Alternative Name
+   - ทดสอบด้วยการเปิด `https://10.84.185.1:8085` ใน Edge หลังติดตั้ง ต้องไม่มีคำเตือนเรื่องใบรับรอง
+1. คัดลอก**ทั้งโฟลเดอร์ `dist\`** จากเครื่องที่ build ไปไว้ที่ `C:\CJWMSAgent\` (`build.ps1` ใส่ไฟล์ที่ต้องใช้ไว้ให้ครบแล้ว: `CJWmsAgent.exe`, `CJWmsAgent-signing.cer`, `hdc-root-ca.cer`, `trust-signing-cert.ps1`, `trust-server-cert.ps1`, `install-trust-cert.bat`, `install-startup-task.bat`)
+   - ดับเบิลคลิก **`install-trust-cert.bat`** แล้วกด Yes ที่หน้าต่างขอสิทธิ์ Administrator ติดตั้ง 2 อย่างในครั้งเดียว (ไฟล์ไหนไม่มีในโฟลเดอร์จะข้ามไป):
+     1. `CJWmsAgent-signing.cer`: เครื่องเชื่อถือลายเซ็นของโปรแกรม (ลง Root และ Trusted Publishers)
+     2. `hdc-root-ca.cer`: เครื่องเชื่อถือ HTTPS ของ server (ลง Trusted Root Certification Authorities) สคริปต์ยอมติดตั้งเฉพาะใบที่เป็น Root CA และไม่มี private key
+   - ถอนทั้งสองใบด้วย `install-trust-cert.bat remove`
    - เปิด `CJWmsAgent.exe` หน้าตั้งค่าจะขึ้นมาเองในครั้งแรก
 2. กรอกค่าในหน้าตั้งค่า:
    - **Server address**: เช่น `https://10.84.185.1:8085` (เปลี่ยนเป็น IP หรือ port อื่นได้ทุกเมื่อ)

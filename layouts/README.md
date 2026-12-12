@@ -12,7 +12,16 @@
 
 Widget ทุกตัวใช้ฟอนต์ Sarabun และผูกกับไฟล์ Excel ที่ Server sync อยู่ ส่วน sheet ระบบเลือกตามวันที่ให้เอง
 
-## นำเข้าบนเครื่อง Server
+## อัปเดตเครื่อง Server (แนะนำ)
+ดับเบิลคลิก `layouts\update-dashboard.bat` บนเครื่อง Server ทำให้ครบในครั้งเดียว:
+1. ตรวจว่าไม่มีไฟล์จาก git ถูกแก้บน server (ถ้ามีจะหยุดก่อน ไม่ทับไฟล์)
+2. ตรวจว่ามีใบรับรอง HTTPS ใน `certs\` (ถ้าไม่มีจะเตือนว่าเว็บจะเปิดเป็น HTTP)
+3. `git pull` แล้ว `docker compose up -d --build` และรอจน backend พร้อม
+4. ถามว่าจะนำเข้า layout ใหม่ไหม (กด N เพื่อใช้ layout ที่อยู่บนจอตอนนี้ต่อ)
+
+`.env`, `certs\` (ใบรับรอง HTTPS) และโฟลเดอร์ Excel ไม่อยู่ใน git จึงไม่ถูกแก้หรือลบตอนอัปเดต
+
+## นำเข้าเฉพาะ Layout
 1. ต้องมีไฟล์ Excel ในโฟลเดอร์กลางและ sync แล้วอย่างน้อย 1 ครั้ง (หน้าเว็บ Settings ต้องเห็นชื่อไฟล์)
 2. ดับเบิลคลิก `layouts\import-layout.bat` บนเครื่อง Server แล้วใส่ Edit PIN
    หรือรันเอง: `powershell -ExecutionPolicy Bypass -File layouts\import-layout.ps1`

@@ -23,6 +23,8 @@
 copy .env.example .env      # แก้ค่าใน .env
 docker compose up -d --build
 ```
+อัปเดตครั้งต่อไป: ดับเบิลคลิก `layouts\update-dashboard.bat` (git pull + build ใหม่ + นำเข้า layout ถ้าต้องการ) ไม่กระทบ `.env` และ `certs\`
+
 เปิด `http(s)://<server-ip>:<FRONTEND_PORT>` จากเครื่องอื่น ส่วน backend (8000) และ MySQL (3306) เปิดให้เฉพาะเครื่อง Server เองเท่านั้น
 
 ## เลือก Sheet ตามวันที่

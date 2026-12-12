@@ -1022,20 +1022,18 @@ function getWidgetTextStyle(widget: WorkspaceWidget): CSSProperties {
 
 function AdaptiveWidgetText({ content: contentOverride, widget }: { content?: string; widget: WorkspaceWidget }) {
   const content = contentOverride ?? widget.content ?? widget.label;
-  const allowOverflow = widget.type === "text";
   const hasCustomTextColor = Boolean(widget.textColor && widget.textColor.toLowerCase() !== "#122033");
 
   return (
+    // The text may run past the widget frame (e.g. after the widget is made smaller) instead of being cut off.
     <span
       data-widget-custom-text-color={hasCustomTextColor ? "true" : undefined}
-      className={`${allowOverflow ? "relative z-10 overflow-visible" : "max-h-full max-w-full overflow-hidden"} px-1 leading-tight text-cj-navy`}
+      className="relative z-10 overflow-visible px-1 leading-tight text-cj-navy"
       style={{
         ...getWidgetTextStyle(widget),
         "--widget-text-color": widget.textColor ?? "#122033",
-        maxHeight: allowOverflow ? "none" : undefined,
-        maxWidth: allowOverflow ? "none" : undefined,
-        overflowWrap: allowOverflow ? "normal" : "anywhere",
-        whiteSpace: "pre-wrap",
+        // One line per line typed (Enter still starts a new line); never wrapped by the frame width.
+        whiteSpace: "pre",
       } as CSSProperties}
     >
       {content}
@@ -1404,7 +1402,7 @@ function WidgetSlot({
       min: 0,
       labels: { formatter: barPercentageMode ? (value) => `${Math.round(Number(value))}%` : undefined, style: { fontSize: `${chartFontSize}px` } },
     },
-    yaxis: { labels: { maxWidth: 90, style: { fontSize: `${chartFontSize}px`, fontWeight: 700 } } },
+    yaxis: { labels: { maxWidth: Math.max(90, chartFontSize * 8), style: { fontSize: `${chartFontSize}px`, fontWeight: 700 } } },
   };
   const isStackColumn100 = widget?.type === "stack-100-column";
   const isStackColumn = widget?.type === "stack-column" || isStackColumn100;
@@ -1621,7 +1619,7 @@ function WidgetSlot({
       ? { max: 100, min: 0, labels: { formatter: (value) => isStackColumn100 ? `${Math.round(Number(value))}%` : `${Math.round(Number(value))}`, style: { fontSize: `${chartFontSize}px`, fontWeight: 700 } } }
       : isStackColumn
         ? { max: effectiveBarMax, min: 0, labels: { formatter: (value) => formatStackAxisValue(Number(value), effectiveBarMax), style: { fontSize: `${chartFontSize}px`, fontWeight: 700 } } }
-        : { labels: { maxWidth: 90, style: { fontSize: `${chartFontSize}px`, fontWeight: 700 } } },
+        : { labels: { maxWidth: Math.max(90, chartFontSize * 8), style: { fontSize: `${chartFontSize}px`, fontWeight: 700 } } },
   };
   const lineChartOptions: ApexOptions = {
     annotations: {
@@ -1776,6 +1774,9 @@ function WidgetSlot({
 
   function renderBasicBarChart() {
     const axisSteps = [0, 25, 50, 75, 100];
+    // Label column fits the longest label (about 0.6em per character), up to 40% of the widget.
+    const longestLabel = Math.max(3, ...currentBarItems.map((item) => (item.label || item.cell || "").length));
+    const labelColumns = `min(40%, ${Math.ceil(longestLabel * 0.6 * chartFontSize) + 8}px) minmax(0,1fr)`;
     return (
       <div className="flex h-full min-h-0 flex-col pb-4 pt-1">
         <div className="flex min-h-0 flex-1 flex-col justify-evenly gap-1">
@@ -1784,7 +1785,7 @@ function WidgetSlot({
             const widthPercent = Math.max(0, Math.min(100, (value / effectiveBarMax) * 100));
             const displayValue = barPercentageMode ? `${value.toFixed(1)}%` : value.toLocaleString(undefined, { maximumFractionDigits: 2 });
             return (
-              <div key={item.id} className="grid min-h-0 flex-1 grid-cols-[clamp(42px,15%,72px)_minmax(0,1fr)] items-center gap-1.5 px-1">
+              <div key={item.id} className="grid min-h-0 flex-1 items-center gap-1.5 px-1" style={{ gridTemplateColumns: labelColumns }}>
                 <div className="truncate text-right font-bold text-slate-600" style={{ fontSize: `${chartFontSize}px` }} title={item.label || item.cell}>
                   {item.label || item.cell}
                 </div>
@@ -1810,10 +1811,10 @@ function WidgetSlot({
             );
           })}
         </div>
-        <div className="grid grid-cols-[clamp(42px,15%,72px)_minmax(0,1fr)] gap-1.5 px-1 text-[8px] font-bold text-slate-400">
+        <div className="grid gap-1.5 px-1 font-bold text-slate-400" style={{ fontSize: `${Math.max(10, Math.round(chartFontSize * 0.7))}px`, gridTemplateColumns: labelColumns }}>
           <span />
           <div className="flex justify-between border-t border-slate-300 pt-0.5">
-            {axisSteps.map((step) => <span key={step}>{barPercentageMode ? `${step}%` : Math.round((effectiveBarMax * step) / 100).toLocaleString()}</span>)}
+            {axisSteps.map((step) => <span key={step}>{`${Math.round((effectiveBarMax * step) / 100).toLocaleString()}${barPercentageMode ? "%" : ""}`}</span>)}
           </div>
         </div>
       </div>
@@ -3118,7 +3119,12 @@ function WidgetSlot({
             <div className={`workspace-chart absolute inset-1 overflow-visible rounded bg-white ${widget.type === "simple-pie" && widget.pieShowValueCallouts ? "pie-value-callout-chart" : ""} ${widget.type === "simple-donut" ? "rounded-spaced-donut-chart" : ""}`}>
               {pieValues.some((value) => value > 0) ? (
                 <Suspense fallback={<div className="grid h-full place-items-center text-[10px] font-bold text-slate-400">Loading chart...</div>}>
-                  <ApexPieChart options={pieChartOptions} data={pieValues} type={widget.type === "simple-donut" ? "donut" : "pie"} />
+                  <ApexPieChart
+                    options={pieChartOptions}
+                    data={pieValues}
+                    type={widget.type === "simple-donut" ? "donut" : "pie"}
+                    center={widget.type === "simple-donut" ? { label: "Total", value: Math.round(pieValues.reduce((sum, value) => sum + value, 0)).toLocaleString("en-US") } : undefined}
+                  />
                 </Suspense>
               ) : (
                 <div className="grid h-full place-items-center px-2 text-center text-[10px] font-bold text-slate-400">{barStatus}</div>
